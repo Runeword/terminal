@@ -1,7 +1,12 @@
 #!/bin/bash
 
+# The sessions but stacks, where the folded panes of a stack wait (tmux.conf,
+# Stacked panes): no session key lists it, goes to it, or moves a window into
+# it. Takes list-sessions' own arguments.
+__tmux_sessions() { tmux list-sessions -f '#{!=:#{session_name},stacks}' "$@"; }
+
 __tmux_switch_session() {
-  if [ "$(tmux list-sessions 2>/dev/null)" = "" ]; then
+  if [ "$(__tmux_sessions 2>/dev/null)" = "" ]; then
     trap 'return' INT
     printf 'new session name : ' && read -r input
 
@@ -20,11 +25,11 @@ __tmux_switch_session() {
   session_id=$(tmux display-message -p '#{session_id}')
 
   local item_pos
-  item_pos=$(tmux list-sessions -F '#{session_id}' | awk '{if ($1 == "'"$session_id"'") print NR}')
+  item_pos=$(__tmux_sessions -F '#{session_id}' | awk '{if ($1 == "'"$session_id"'") print NR}')
 
   local session
   session=$(
-    tmux ls -F "#{session_name}" 2>/dev/null | fzf \
+    __tmux_sessions -F "#{session_name}" 2>/dev/null | fzf \
       --reverse \
       --cycle \
       --height 50% \
@@ -52,12 +57,12 @@ __tmux_switch_window() {
   local window_id
 
   window_id=$(tmux display-message -p '#{window_id}')
-  item_pos=$(tmux list-windows -a -F '#{window_id}' | awk '{if ($1 == "'"$window_id"'") print NR}')
+  item_pos=$(tmux list-windows -a -f '#{!=:#{session_name},stacks}' -F '#{window_id}' | awk '{if ($1 == "'"$window_id"'") print NR}')
 
   # A row is "<session><window> <window id> <session id>": three fields, read
   # from the end ({-1}, {-2}) because a window name can hold spaces. The list
   # shows all but the last two, the ids.
-  tmux list-windows -a -F '#{session_name}#{window_name} #{window_id} #{session_id}' 2>/dev/null | fzf \
+  tmux list-windows -a -f '#{!=:#{session_name},stacks}' -F '#{session_name}#{window_name} #{window_id} #{session_id}' 2>/dev/null | fzf \
     --with-nth='..-3' \
     --reverse \
     --cycle \
@@ -206,7 +211,7 @@ __tmux_drag_session() {
 # Reached from M-w / M-W (tmux.conf) when the last window of a session closes.
 __tmux_kill_session() {
   local session_count current_session session_list current_index prev_index target
-  session_count=$(tmux list-sessions | wc -l)
+  session_count=$(__tmux_sessions | wc -l)
   current_session=$(tmux display-message -p '#S')
 
   if [ "$session_count" -le 1 ]; then
@@ -214,7 +219,7 @@ __tmux_kill_session() {
     return
   fi
 
-  session_list=$(tmux list-sessions -F '#{session_name}' | sort -V)
+  session_list=$(__tmux_sessions -F '#{session_name}' | sort -V)
   current_index=$(echo "$session_list" | awk -v sess="$current_session" '{if ($1 == sess) print NR}')
 
   # Focus the PREVIOUS session; from the first, wrap back to the last.
@@ -231,12 +236,12 @@ __tmux_attach_session() {
   local session current
   [ "$TMUX" != "" ] && current=$(tmux display-message -p '#S')
 
-  session=$(tmux ls -F '#{session_attached} #{session_activity} #{session_name}' 2>/dev/null |
+  session=$(__tmux_sessions -F '#{session_attached} #{session_activity} #{session_name}' 2>/dev/null |
     awk -v current="$current" '$3 != current' |
     sort -k1,1nr -k2,2nr |
     awk 'NR==1 {print $3}')
 
-  [ "$session" = "" ] && session=$(tmux ls -F '#{session_name}' 2>/dev/null | head -1)
+  [ "$session" = "" ] && session=$(__tmux_sessions -F '#{session_name}' 2>/dev/null | head -1)
 
   if [ "$session" != "" ]; then
     if [ "$TMUX" != "" ]; then
@@ -254,7 +259,7 @@ __tmux_move_window_to_session() {
   local current_session target_session session_count current_index target_index
   local src_id src_win windows
 
-  session_count=$(tmux list-sessions | wc -l)
+  session_count=$(__tmux_sessions | wc -l)
 
   # Nothing to do with a single session. Status 0: tmux shows a non-zero one
   # over the pane.
@@ -263,7 +268,7 @@ __tmux_move_window_to_session() {
   fi
 
   current_session=$(tmux display-message -p '#S')
-  current_index=$(tmux list-sessions -F '#{session_name}' | sort -V | awk -v sess="$current_session" '{if ($1 == sess) print NR}')
+  current_index=$(__tmux_sessions -F '#{session_name}' | sort -V | awk -v sess="$current_session" '{if ($1 == sess) print NR}')
 
   # Calculate target session index
   if [ "$direction" = "next" ]; then
@@ -280,7 +285,7 @@ __tmux_move_window_to_session() {
     fi
   fi
 
-  target_session=$(tmux list-sessions -F '#{session_name}' | sort -V | sed -n "${target_index}p")
+  target_session=$(__tmux_sessions -F '#{session_name}' | sort -V | sed -n "${target_index}p")
 
   read -r src_id src_win windows <<EOF
 $(tmux display-message -p '#{session_id} #{window_id} #{session_windows}')
