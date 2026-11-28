@@ -12,6 +12,8 @@ let
     ".config/tmux/scripts/new-window-shift.sh"
     ".config/tmux/scripts/open-url.sh"
     ".config/tmux/scripts/copy-dedent.sh"
+    ".config/tmux/scripts/stack.sh"
+    ".config/tmux/scripts/stack-header.sh"
     # Bound in tmux.conf on a currently-commented M-b — bundled so the binding
     # resolves in bundled mode, not just under $PERMEANCE_ROOT.
     ".config/tmux/scripts/watch-build.sh"
@@ -179,7 +181,7 @@ let
     };
     passthru.tests.smoke = permeance.tests.mkSmoke {
       name = "tmux";
-      description = "Verify tmux config loads without errors, uses the zsh wrapper, enables resurrect pane-content capture, turns passthrough off, copies through copy-dedent.sh, one paste buffer per copy without the indentation its lines share on screen, opens the link under the copy-mode cursor on Ctrl+Enter, leaves Alt+H to the shell and opens the pane below on Alt+Shift+V, takes none of zsh's default keys but those it means to, reorders windows by dragging their status-bar name, renders sessions sorted-by-number so they can be dragged to reorder too, picks the nearer name when a click on the bar falls between two, keeps M-t's window after the current one in a full session by pushing the session's last window into a new session next to it, moves a window to another session without leaving a gap in the window numbers of the one it left, closes the session numbers up to 1..N even from a session 0, gives each session a color of its own, which a thin line under the window list is drawn in, dimmed but under the current window and the spaces at its ends, shows the current session's number and AI label at the left of the window list, which stays centred as if alone, goes to the next and previous session by number and lands a client whose session closes on the one before it by number, shows each window's AI name of one to three words in place of its program, the names and the session's label made on session and window switches, the label also set with M-N, marks the windows and sessions whose Claude is working, each mark breathing in its session's color, the current window's and your session's too, and tells tmux that Alacritty takes synchronized updates";
+      description = "Verify tmux config loads without errors, uses the zsh wrapper, enables resurrect pane-content capture, turns passthrough off, copies through copy-dedent.sh, one paste buffer per copy without the indentation its lines share on screen, opens the link under the copy-mode cursor on Ctrl+Enter, leaves Alt+H to the shell and opens the pane below on Alt+Shift+V, goes to the next and previous pane on Ctrl+Tab and Ctrl+Shift+Tab, stacks a column's panes on Alt+Shift+Z, the focused one open under a list of the stack's titles, its own last, the others back round the stack, the next pane's right above it, each led by its pane's number in the stack, which a click opens, the border under the list in the focus colour and no empty row at the window's bottom, the folded panes waiting in a session of their own that the session keys leave out, and unstacks them again, takes none of zsh's default keys but those it means to, reorders windows by dragging their status-bar name, renders sessions sorted-by-number so they can be dragged to reorder too, picks the nearer name when a click on the bar falls between two, keeps M-t's window after the current one in a full session by pushing the session's last window into a new session next to it, moves a window to another session without leaving a gap in the window numbers of the one it left, closes the session numbers up to 1..N even from a session 0, gives each session a color of its own, which a thin line under the window list is drawn in, dimmed but under the current window and the spaces at its ends, shows the current session's number and AI label at the left of the window list, which stays centred as if alone, goes to the next and previous session by number and lands a client whose session closes on the one before it by number, shows each window's AI name of one to three words in place of its program, the names and the session's label made on session and window switches, the label also set with M-N, marks the windows and sessions whose Claude is working, each mark breathing in its session's color, the current window's and your session's too, and tells tmux that Alacritty takes synchronized updates";
       script = ''
         # Each $(…) below runs its tmux server in a socket directory of its
         # own (fresh): kill-server returns before the server has exited, and a
@@ -419,11 +421,308 @@ let
 
         # Alt+H reaches the shell, which has Haiku explain the typed line; the
         # pane below opens on M-V instead.
+        # In a stack, M-V opens the new pane into it (stack.sh add).
         below="$(binding root M-h)|$(binding root M-V)"
         case "$below" in
-          "|split-window -v -l 8") ok "M-h is left to the shell and M-V opens the pane below" ;;
+          '|if-shell -F "#{@stack_head}" {'*'stack.sh add #{pane_id}'*'} { split-window -v -l 8 }') ok "M-h is left to the shell and M-V opens the pane below, or one into a stack" ;;
           *) fail "M-h|M-V are '$below'" ;;
         esac
+
+        # Alt+Shift+Z stacks the focused pane's column: that pane stays open,
+        # and the column's other panes fold into a header above it, which
+        # lists the stack's titles one per line, the open pane's last, as the
+        # client draws them: a title on each line, with no line between two,
+        # each drawn to the pane's edge, the last one too, and the open pane's
+        # white while it has the focus. The border under the header is drawn
+        # whole in the focus colour, and no row at the window's bottom edge
+        # goes to a border title: the panes fill the window. Each title starts
+        # with its pane's number, its place in the stack, which closes up when
+        # a pane closes, as window numbers do. The folded panes' titles go back
+        # round the stack from the open pane, the previous pane at the top and
+        # the next one right above the open pane's title. A folded pane leaves
+        # the window for the stacks session. From a lone pane Alt+Shift+Z opens
+        # a pane below to stack with, M-V opens one more into the stack, a
+        # click on a folded pane's title (the second line's) opens that pane,
+        # Ctrl+Tab and Ctrl+Shift+Tab go through the stack's panes in their
+        # order, Ctrl+Tab sending the pane it leaves to the top, the focus
+        # doesn't stay on the header, M-w closes the open pane and opens the
+        # next, a click on the open pane's title focuses it from a pane beside
+        # the stack, a client sent to the stacks
+        # session goes on to session 1, stacks gets no color, a stack whose
+        # folded pane is killed is down to one pane and unstacks itself, and
+        # Alt+Shift+Z in a stack of three unstacks it, its panes back in their
+        # order, spread out evenly. A stack whose header stops gives its
+        # folded panes back, and one whose window closes takes them with it.
+        # Each step shows the window's panes, H for the header, O for the
+        # stack's open pane and P for another, each with its height and a * on
+        # the focused one, then how many panes wait in the stacks session, and
+        # pane-border-indicators. The window is 50x16, its panes shells named
+        # by their titles; the keys are pressed through an attached client and
+        # the clicks typed into it, as in the tests above. -u: the client draws
+        # the lines as UTF-8, which the build has no locale for; -T RGB: it
+        # draws the colours as they are set.
+        stacks=$(
+          PATH=${self}/bin:$PATH
+          fresh
+          tmux start-server \; set -g default-shell "$(command -v sh)" \; new-session -d -s 1 -n w \; \
+            resize-window -t =1: -x 50 -y 16 \; set-hook -g client-attached 'wait-for -S attached'
+          ${pkgs.tmux}/bin/tmux -L outer -f /dev/null new-session -d -x 50 -y 22 'env -u TMUX tmux -u -T RGB attach -t =1'
+          timeout 10 tmux wait-for attached
+          client=$(tmux list-clients -F '#{client_name}')
+          ev() { ${pkgs.tmux}/bin/tmux -L outer send-keys -H $(printf '\033[<%s;%s;%s%s' "$@" | od -An -tx1); }
+          st() {
+            printf '%s|%s|%s\n' \
+              "$(tmux list-panes -t =1:w -F '#{?@stack_members,H,#{?@stack_head,O,P}}#{pane_height}#{?pane_active,*,}' | paste -sd, -)" \
+              "$(tmux list-panes -s -t =stacks -F x 2>/dev/null | wc -l)" "$(tmux show -wqv -t =1:w pane-border-indicators)"
+          }
+          # until_ <want> <command…>: wait up to 5 s for the command to print
+          # <want>, and print what it prints.
+          until_() {
+            want=$1
+            shift
+            for _ in $(seq 50); do
+              [ "$("$@")" = "$want" ] && break
+              sleep 0.1
+            done
+            "$@"
+          }
+          header() { tmux list-panes -t =1:w -F '#{?@stack_members,#{pane_id},}' | grep .; }
+          # The header's lines as it draws them, the open pane's title last,
+          # with a * after a line drawn in white.
+          drawn() {
+            tmux -u capture-pane -e -p -t "$(header)" | awk '{
+              w = index($0, "38;2;255;255;255") ? "*" : ""
+              gsub(/\033\[[0-9;:]*m/, "")
+              gsub(/─/, "-")
+              print substr($0, 1, 12) w
+            }' | paste -sd'|' -
+          }
+          # How wide each of the header's lines is drawn: each runs to the
+          # pane's edge, the last one too.
+          widths() { tmux -u capture-pane -p -t "$(header)" | sed 's/─/-/g' | awk '{ print length($0) }' | paste -sd, -; }
+          # The client's first three lines under the bar's two.
+          client() { ${pkgs.tmux}/bin/tmux -L outer -u capture-pane -p | sed -n '3,5p' | sed 's/─/-/g' | cut -c1-12 | paste -sd'|' -; }
+          # The line under the header as the client draws it: how many ─, then
+          # the colours they are drawn in.
+          under() {
+            row=$((3 + $(tmux display -p -t "$(header)" '#{pane_height}')))
+            ${pkgs.tmux}/bin/tmux -L outer -u capture-pane -e -p | sed -n "$row"p | awk '{
+              n = gsub(/─/, "-")
+              c = ""
+              while (match($0, /38;2;[0-9]+;[0-9]+;[0-9]+/)) {
+                split(substr($0, RSTART + 5, RLENGTH - 5), v, ";")
+                c = c sprintf(" #%02x%02x%02x", v[1], v[2], v[3])
+                $0 = substr($0, RSTART + RLENGTH)
+              }
+              print n c
+            }'
+          }
+          name() { tmux select-pane -t "$(tmux display -p -t =1:w '#{pane_id}')" -T "$1"; }
+          focused() { tmux display -p -t =1:w '#{pane_title}'; }
+          name one
+          tmux send-keys -K -c "$client" M-Z
+          until_ 'H2,O13*|1|off' st
+          name two
+          until_ '-- 1 one ---|-- 2 two ---*' drawn
+          tmux send-keys -K -c "$client" M-V
+          until_ 'H3,O12*|2|off' st
+          name three
+          until_ '-- 2 two ---|-- 1 one ---|-- 3 three -*' drawn
+          until_ 50,50,50 widths
+          until_ '-- 2 two ---|-- 1 one ---|-- 3 three -' client
+          until_ '50 #4a4aa8' under
+          # The header's first line is the window's first, under the bar's,
+          # and one is on its second.
+          ev 0 5 4 M
+          ev 0 5 4 m
+          until_ '-- 3 three -|-- 2 two ---|-- 1 one ---*' drawn
+          tmux send-keys -K -c "$client" C-Tab
+          focused
+          until_ '-- 1 one ---|-- 3 three -|-- 2 two ---*' drawn
+          for key in C-Tab C-BTab; do
+            tmux send-keys -K -c "$client" "$key"
+            focused
+          done
+          tmux select-pane -t "$(header)"
+          until_ two focused
+          tmux send-keys -K -c "$client" M-w
+          until_ 'H2,O13*|1|off' st
+          until_ '-- 1 one ---|-- 2 three -*' drawn
+          # With the focus on a pane beside the stack, the open pane's title is
+          # grey, and a click on it, on the header's last line, focuses the
+          # open pane.
+          beside=$(tmux split-window -h -f -d -t =1:w -P -F '#{pane_id}')
+          tmux select-pane -t "$beside"
+          until_ '-- 1 one ---|-- 2 three -' drawn
+          ev 0 5 4 M
+          ev 0 5 4 m
+          until_ three focused
+          until_ '-- 1 one ---|-- 2 three -*' drawn
+          tmux kill-pane -t "$beside"
+          tmux switch-client -c "$client" -t =stacks
+          until_ 1 tmux list-clients -F '#S'
+          printf 'colors 1:%s stacks:%s\n' "$(tmux display -p -t =1: '#{@color}' | cut -c1)" "$(tmux display -p -t =stacks: '#{@color}')"
+          tmux kill-pane -t "$(tmux list-panes -s -t =stacks -F '#{pane_id}')"
+          until_ 'P16*|0|' st
+          tmux split-window -t =1:w \; split-window -t =1:w \; select-pane -t =1:w.2
+          until_ 'P8,P3*,P3|0|' st
+          tmux send-keys -K -c "$client" M-Z
+          until_ 'H3,O12*|2|off' st
+          tmux send-keys -K -c "$client" M-Z
+          until_ 'P5,P5*,P4|0|' st
+          tmux send-keys -K -c "$client" M-Z
+          until_ 'H3,O12*|2|off' st
+          # The header's process stops: its folded panes come back, spread
+          # out while the header still holds its share, which then goes to the
+          # open pane (tmux gives the rows an even split leaves over to the
+          # first panes, the header among them).
+          kill "$(tmux display -p -t "$(header)" '#{pane_pid}')"
+          until_ 'P8*,P3,P3|0|' st
+          tmux new-window -d -t =1: -n x \; send-keys -K -c "$client" M-Z
+          until_ 'H3,O12*|2|off' st
+          tmux kill-window -t =1:w
+          until_ 1 tmux list-sessions -F '#S'
+          ${pkgs.tmux}/bin/tmux -L outer kill-server
+          tmux kill-server
+        ) || true
+        stacks=$(printf '%s\n' "$stacks" | tr '\n' ';')
+        expected='H2,O13*|1|off;-- 1 one ---|-- 2 two ---*;H3,O12*|2|off;-- 2 two ---|-- 1 one ---|-- 3 three -*;50,50,50;-- 2 two ---|-- 1 one ---|-- 3 three -;50 #4a4aa8;-- 3 three -|-- 2 two ---|-- 1 one ---*;two;-- 1 one ---|-- 3 three -|-- 2 two ---*;three;two;two;H2,O13*|1|off;-- 1 one ---|-- 2 three -*;-- 1 one ---|-- 2 three -;three;-- 1 one ---|-- 2 three -*;1;colors 1:# stacks:;P16*|0|;P8,P3*,P3|0|;H3,O12*|2|off;P5,P5*,P4|0|;H3,O12*|2|off;P8*,P3,P3|0|;H3,O12*|2|off;1;'
+        if [ "$stacks" = "$expected" ]; then
+          ok "Alt+Shift+Z stacks a column's panes, the focused one open under a list of the stack's titles, its own last and white while it has the focus, the others back round the stack, the previous one at the top and the next right above it, each led by its pane's number in the stack, with no line between two, the border under them in the focus colour end to end and no empty row at the window's bottom, folded panes waiting in a session of their own, which a click or Ctrl+Tab opens, M-V adds to and M-w closes; Alt+Shift+Z unstacks them in order, and a stack ends with its last pane but one, its header or its window"
+        else
+          fail "Alt+Shift+Z on a lone pane, M-V, the header, its lines' widths, the client and the line under the header, a click on the second title, Ctrl+Tab and the header, Ctrl+Tab and Ctrl+Shift+Tab, the focus on the header, M-w, a click on the open title from a pane beside the stack, a client on stacks, the colors, a folded pane killed, Alt+Shift+Z twice on a column of three, the header's process killed, then its window closed, left '$stacks', expected '$expected'"
+        fi
+
+        # A Claude working in a stack's folded pane, away in the stacks
+        # session, keeps its window's * (@claude_working), which the header
+        # gives it in @stack_working, and loses it once idle. The stand-in
+        # claude runs as in the working-mark test below; stack.sh stacks its
+        # pane as Alt+Shift+Z does, from run-shell.
+        folded=$(
+          PATH=${self}/bin:$PATH
+          fresh
+          cp ${pkgs.bash}/bin/bash "$HOME/.claude-wrapped"
+          tmux start-server \; set -g default-shell "$(command -v sh)" \; \
+            new-session -d -s 1 -n w "exec -a claude $HOME/.claude-wrapped -c 'tmux wait-for -S up; sleep 60; :'"
+          timeout 10 tmux wait-for up
+          until_() {
+            want=$1
+            shift
+            for _ in $(seq 50); do
+              [ "$("$@")" = "$want" ] && break
+              sleep 0.1
+            done
+            "$@"
+          }
+          claude=$(tmux display -p -t =1:w '#{pane_id}')
+          tmux run-shell "sh \$PERMEANCE_TREE/.config/tmux/scripts/stack.sh toggle $claude '''"
+          until_ stacks tmux display -p -t "$claude" '#{session_name}'
+          tmux -u select-pane -t "$claude" -T '◐ Docs'
+          until_ '*' tmux display -p -t =1:w '#{E:@claude_working}'
+          tmux -u select-pane -t "$claude" -T '✳ Docs'
+          until_ "" tmux display -p -t =1:w '#{E:@claude_working}'
+          tmux kill-server
+        ) || true
+        folded=$(printf '%s\n' "$folded" | tr '\n' ';')
+        if [ "$folded" = "stacks;*;" ]; then
+          ok "a Claude working in a stack's folded pane keeps its window's working mark"
+        else
+          fail "a stacked claude folded, then working, then idle, left '$folded', expected 'stacks;*;' (the last, idle, prints nothing)"
+        fi
+
+        # The session keys leave the stacks session out (tmux.sh,
+        # __tmux_sessions): with a stack's pane folded into it, C-M-Enter in a
+        # lone session moves its window nowhere, rather than into stacks. The
+        # key is pressed through an attached client, as in the tests above.
+        apart=$(
+          PATH=${self}/bin:$PATH
+          fresh
+          tmux start-server \; set -g default-shell "$(command -v sh)" \; new-session -d -s 1 -n w \; \
+            split-window -t =1:w \; set-hook -g client-attached 'wait-for -S attached'
+          ${pkgs.tmux}/bin/tmux -L outer -f /dev/null new-session -d 'env -u TMUX tmux attach -t =1'
+          timeout 10 tmux wait-for attached
+          client=$(tmux list-clients -F '#{client_name}')
+          tmux send-keys -K -c "$client" M-Z
+          for _ in $(seq 50); do
+            tmux has-session -t =stacks 2>/dev/null && break
+            sleep 0.1
+          done
+          tmux send-keys -K -c "$client" C-M-Enter
+          tmux list-windows -t =1 -F '#W' | paste -sd' ' -
+          ${pkgs.tmux}/bin/tmux -L outer kill-server
+          tmux kill-server
+        ) || true
+        if [ "$apart" = "w" ]; then
+          ok "the session keys leave the session of folded panes out: C-M-Enter in a lone session moves its window nowhere"
+        else
+          fail "C-M-Enter in a lone session with a stack's pane folded left its windows '$apart', expected 'w' (tmux.sh lists the stacks session among the sessions?)"
+        fi
+
+        # Ctrl+Tab and Ctrl+Shift+Tab go to the next and previous pane of the
+        # window, around from the last to the first and back, and the client
+        # stays in the window. They are typed as Alacritty sends them, CSI-u
+        # Tab with Ctrl and with Ctrl+Shift, which tmux names C-Tab and C-BTab,
+        # into a client attached in a pane of a config-less tmux server, as the
+        # drags above are. Each line is the window and pane the client is on.
+        panes=$(
+          PATH=${self}/bin:$PATH
+          fresh
+          tmux new-session -d -s 1 sleep 60 \; split-window -t =1: sleep 60 \; \
+            split-window -t =1: sleep 60 \; new-window -d -t =1: sleep 60 \; \
+            select-pane -t =1:1.1 \; set-hook -g client-attached 'wait-for -S attached'
+          ${pkgs.tmux}/bin/tmux -L outer -f /dev/null new-session -d 'env -u TMUX tmux attach -t =1'
+          timeout 10 tmux wait-for attached
+          # press <bytes> <want>: type the bytes into the client, and wait up
+          # to 5 s for it to be on <want>.
+          press() {
+            ${pkgs.tmux}/bin/tmux -L outer send-keys -H $(printf '%b' "$1" | od -An -tx1)
+            for _ in $(seq 50); do
+              [ "$(tmux display -p -t =1: '#I.#P')" = "$2" ] && break
+              sleep 0.1
+            done
+            tmux display -p -t =1: '#I.#P'
+          }
+          press '\033[9;5u' 1.2
+          press '\033[9;5u' 1.3
+          press '\033[9;5u' 1.1
+          press '\033[9;6u' 1.3
+          ${pkgs.tmux}/bin/tmux -L outer kill-server
+          tmux kill-server
+        ) || true
+        panes=$(printf '%s\n' "$panes" | tr '\n' ' ')
+        if [ "$panes" = "1.2 1.3 1.1 1.3 " ]; then
+          ok "Ctrl+Tab and Ctrl+Shift+Tab, as Alacritty sends them, go to the next and previous pane, around the window's panes, and stay in the window"
+        else
+          fail "Ctrl+Tab three times, then Ctrl+Shift+Tab, from pane 1 of 3 in window 1 of 2, left the client on '$panes', expected '1.2 1.3 1.1 1.3 '"
+        fi
+
+        # A pane's title in a stack (@stack_title_format, which the header
+        # draws): the pane's own title, or its folder while the title is still
+        # tmux's own, the host name; the program's name goes first unless it
+        # is the shell, whose title is its prompt (.zshrc sets it). Two shells
+        # and two other programs, each with a title and without. The program
+        # is sleep, which macOS names after the file run, coreutils: its name
+        # is read from tmux, and shown as <program>.
+        titles=$(
+          PATH=${self}/bin:$PATH
+          fresh
+          mkdir "$HOME/proj"
+          tmux start-server \; set -g default-shell "$(command -v sh)" \; \
+            new-session -d -s 1 -c "$HOME/proj" \; split-window -t =1: -c "$HOME/proj" \; \
+            split-window -t =1: -c "$HOME/proj" sleep 60 \; split-window -t =1: -c "$HOME/proj" sleep 60 \; \
+            select-pane -t =1:.1 -T '#{host}' \; select-pane -t =1:.2 -T '~/proj main' \; \
+            select-pane -t =1:.3 -T '#{host}' \; select-pane -t =1:.4 -T 'Docs' \; select-pane -t =1:.1
+          program=$(tmux display -p -t =1:.3 '#{pane_current_command}')
+          for p in 1 2 3 4; do
+            tmux display -p -t "=1:.$p" '#{E:@stack_title_format}'
+          done | sed -e "s/ $program / <program> /" | paste -sd'|' -
+          tmux kill-server
+        ) || true
+        if [ "$titles" = " proj | ~/proj main | <program> proj | <program> Docs " ]; then
+          ok "a stacked pane's title is its own, the prompt for a shell, after the program's name for another program, or its folder while it has none"
+        else
+          fail "the titles of a shell with no title and one titled with its prompt, then a program with no title and one with its own, are '$titles', expected ' proj | ~/proj main | <program> proj | <program> Docs '"
+        fi
 
         # zsh's default keys (its emacs keymap as zsh -f has it, without
         # .zshrc's own bindings) that a root binding takes: tmux gets them
