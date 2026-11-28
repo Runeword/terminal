@@ -77,6 +77,25 @@ let
           fail "commit.gpgsign is '$sign', expected 'false'"
         fi
 
+        # Pushes to GitHub go over SSH and fetches stay on HTTPS: a remote
+        # added with an https://github.com/ URL, as gh adds them, pushes to its
+        # git@github.com: twin (url.pushInsteadOf). get-url applies the
+        # rewrite, so this needs no network.
+        ${self}/bin/git init -q "$TMPDIR/urls"
+        ${self}/bin/git -C "$TMPDIR/urls" remote add origin https://github.com/o/r.git
+        push=$(${self}/bin/git -C "$TMPDIR/urls" remote get-url --push origin)
+        if [ "$push" = "git@github.com:o/r.git" ]; then
+          ok "pushes to https://github.com/ go over SSH"
+        else
+          fail "push URL is '$push', expected 'git@github.com:o/r.git'"
+        fi
+        fetch=$(${self}/bin/git -C "$TMPDIR/urls" remote get-url origin)
+        if [ "$fetch" = "https://github.com/o/r.git" ]; then
+          ok "fetches from GitHub stay on HTTPS"
+        else
+          fail "fetch URL is '$fetch', expected 'https://github.com/o/r.git'"
+        fi
+
         # Repositories planted in a project folder, as a sandbox or VM session
         # could plant them in the folders it shares, whose config makes any
         # git command that reads their index run a command (core.fsmonitor):
