@@ -11,6 +11,11 @@
 [push]
 	default = current
 	autoSetupRemote = true
+# Pushes to GitHub go over SSH, and fetches stay on HTTPS: a remote added
+# with an https://github.com/ URL, as gh adds them, pushes to its
+# git@github.com: twin.
+[url "git@github.com:"]
+	pushInsteadOf = https://github.com/
 [init]
 	defaultBranch = main
 [core]
