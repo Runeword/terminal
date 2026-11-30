@@ -181,7 +181,7 @@ let
     };
     passthru.tests.smoke = permeance.tests.mkSmoke {
       name = "tmux";
-      description = "Verify tmux config loads without errors, uses the zsh wrapper, enables resurrect pane-content capture, turns passthrough off, copies through copy-dedent.sh, one paste buffer per copy without the indentation its lines share on screen, opens the link under the copy-mode cursor on Ctrl+Enter, leaves Alt+H to the shell and opens the pane below on Alt+Shift+V, goes to the next and previous pane on Ctrl+Tab and Ctrl+Shift+Tab, stacks a column's panes on Alt+Shift+Z, the focused one open under a list of the stack's titles, its own last, the others back round the stack, the next pane's right above it, each led by its pane's number in the stack, which a click opens, the border under the list in the focus colour and no empty row at the window's bottom, the folded panes waiting in a session of their own that the session keys leave out, the list drawn again for every change, two that come while it draws included, and unstacks them again, takes none of zsh's default keys but those it means to, reorders windows by dragging their status-bar name, renders sessions sorted-by-number so they can be dragged to reorder too, picks the nearer name when a click on the bar falls between two, keeps M-t's window after the current one in a full session by pushing the session's last window into a new session next to it, moves a window to another session without leaving a gap in the window numbers of the one it left, closes the session numbers up to 1..N even from a session 0, gives each session a color of its own, which a thin line under the window list is drawn in, dimmed but under the current window and the spaces at its ends, shows the current session's number and AI label at the left of the window list, which stays centred as if alone, goes to the next and previous session by number and lands a client whose session closes on the one before it by number, shows each window's AI name of one to three words in place of its program, the names and the session's label made on session and window switches, the label also set with M-N, marks the windows and sessions whose Claude is working, each mark breathing in its session's color, the current window's and your session's too, and tells tmux that Alacritty takes synchronized updates";
+      description = "Verify tmux config loads without errors, uses the zsh wrapper, enables resurrect pane-content capture, turns passthrough off, copies through copy-dedent.sh, one paste buffer per copy without the indentation its lines share on screen, opens the link under the copy-mode cursor on Ctrl+Enter, leaves Alt+H to the shell and opens the pane below on Alt+Shift+V, goes to the next and previous pane on Ctrl+Tab and Ctrl+Shift+Tab, stacks a column's panes on Alt+Shift+Z, the focused one open under a list of the stack's titles, its own last, the others back round the stack, the next pane's right above it, each led by its pane's number in the stack, which a click opens, the border under the list in the focus colour and no empty row at the window's bottom, the folded panes waiting in a session of their own that the session keys leave out, the list drawn again for every change, two that come while it draws included, and unstacks them again, a header that goes after its stack was taken apart leaving the window's panes as they are, takes none of zsh's default keys but those it means to, reorders windows by dragging their status-bar name, renders sessions sorted-by-number so they can be dragged to reorder too, picks the nearer name when a click on the bar falls between two, keeps M-t's window after the current one in a full session by pushing the session's last window into a new session next to it, moves a window to another session without leaving a gap in the window numbers of the one it left, closes the session numbers up to 1..N even from a session 0, gives each session a color of its own, which a thin line under the window list is drawn in, dimmed but under the current window and the spaces at its ends, shows the current session's number and AI label at the left of the window list, which stays centred as if alone, goes to the next and previous session by number and lands a client whose session closes on the one before it by number, shows each window's AI name of one to three words in place of its program, the names and the session's label made on session and window switches, the label also set with M-N, marks the windows and sessions whose Claude is working, each mark breathing in its session's color, the current window's and your session's too, and tells tmux that Alacritty takes synchronized updates";
       script = ''
         # Each $(…) below runs its tmux server in a socket directory of its
         # own (fresh): kill-server returns before the server has exited, and a
@@ -662,6 +662,32 @@ let
           ok "a stack's list keeps up with two changes that come while it draws: the focus moving off the stack turns the open pane's title grey"
         else
           fail "a stack's list before and after a pane opened beside it, then after the focus moved there with a second signal while the header drew slowly, left '$missed', expected '$expected'"
+        fi
+
+        # A header that a step took down (dissolve, unstack) gives nothing back
+        # as it ends: the step put the stack's panes back itself. stack.sh
+        # release, which the header's process runs as it ends, comes after
+        # that step, so spreading the window out then undid what came since: a
+        # stack down to one pane split twice right after went from 8,3,3 rows
+        # to 5,5,4, as on a GitHub runner. Here release runs as the header's
+        # process runs it, for a header that is gone, with nothing folded,
+        # after two splits; the panes keep their heights.
+        released=$(
+          PATH=${self}/bin:$PATH
+          fresh
+          tmux start-server \; set -g default-shell "$(command -v sh)" \; \
+            new-session -d -s 1 -n w -x 50 -y 16 \; split-window -t =1:w \; split-window -t =1:w
+          heights() { tmux list-panes -t =1:w -F '#{pane_height}' | paste -sd, -; }
+          heights
+          tmux run-shell "sh \$PERMEANCE_TREE/.config/tmux/scripts/stack.sh release %999 $(tmux display -p -t =1:w '#{pane_id}')"
+          heights
+          tmux kill-server
+        ) || true
+        released=$(printf '%s\n' "$released" | tr '\n' ';')
+        if [ "$released" = '8,3,3;8,3,3;' ]; then
+          ok "a header that a step took down leaves the window as it is when it ends: the panes split since keep their heights"
+        else
+          fail "a window's pane heights after two splits, then after stack.sh release for a header that is gone with nothing folded, are '$released', expected '8,3,3;8,3,3;'"
         fi
 
         # A Claude working in a stack's folded pane, away in the stacks
