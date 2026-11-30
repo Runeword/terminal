@@ -13,8 +13,8 @@
 # which the window list marks. A title is @stack_title_format. Before each
 # draw stack.sh sync brings the stack in line with its panes, and may end it,
 # and this pane with it; then the header waits for a hook to signal the stacks
-# channel (a title, a layout or the focus changed, a pane exited) and draws
-# again.
+# channel (a title, a layout or the focus changed, a pane exited), a wait it
+# starts before it reads the stack, and draws again.
 dir=${0%/*}
 self=$TMUX_PANE
 open=''
@@ -31,10 +31,29 @@ else
   line='\033[39m'
 fi
 fill=$(printf '%300s' '' | sed 's/ /─/g')
+armed=0
 while :; do
+  # The next signal is waited for before the stack is read, not once it is
+  # drawn: wait-for -S marks a channel no one waits on, and a second signal
+  # unmarks it, so two changes that came while the header drew (a split-window
+  # and a select-pane, say) would leave it drawn as before. The waiter sets
+  # @stack_armed in the command that starts its wait, which tmux runs with no
+  # hook between the two, and the stack is read once that shows, or once the
+  # waiter has ended. In the background, waited for: the shell runs a trap only
+  # once the command it waits on ends, and wait ends as a hangup comes, which
+  # the wait-for doesn't.
+  armed=$((armed + 1))
+  tmux set -p -t "$self" @stack_armed "$armed" \; wait-for stacks &
+  waiter=$!
   sh "$dir/stack.sh" sync "$self"
   # The stack, this pane's height and every pane's title, in two calls.
-  state=$(tmux display -p -t "$self" '#{@stack_members}|#{@stack_open}|#{pane_height}|#{@stack_working}') || exit 0
+  while
+    state=$(tmux display -p -t "$self" '#{@stack_armed}|#{@stack_members}|#{@stack_open}|#{pane_height}|#{@stack_working}') || exit 0
+    [ "${state%%|*}" != "$armed" ] && kill -0 "$waiter" 2>/dev/null
+  do
+    sleep 0.01
+  done
+  state=${state#*|}
   members=${state%%|*} state=${state#*|}
   open=${state%%|*} state=${state#*|}
   height=${state%%|*} working=${state#*|}
@@ -79,9 +98,5 @@ $out
 EOF
   printf '%s' "$draw"
   [ "$busy" = "$working" ] || tmux set -p -t "$self" @stack_working "$busy"
-  # In the background, waited for: the shell runs a trap only once the command
-  # it waits on ends, and wait ends as a hangup comes, which the wait-for
-  # doesn't.
-  tmux wait-for stacks &
-  wait $! || exit 0
+  wait "$waiter" || exit 0
 done
