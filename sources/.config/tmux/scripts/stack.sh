@@ -327,6 +327,11 @@ release() {
   head=$1 open=$(opt "$1" @stack_open)
   [ "$open" ] || open=$2
   folded=$(tmux list-panes -s -t =stacks -F '#{pane_id} #{@stack_head}' 2>/dev/null | awk -v h="$head" '$2 == h { print $1 }')
+  # None folded: a step took the stack apart (unstack, dissolve) and put its
+  # panes back itself. This runs as the header's process ends, after that
+  # step, so spreading the window out now would undo what came since, such as
+  # a split of the pane the stack left.
+  [ "$folded" ] || return 0
   if [ "$open" ] && alive "$open" && ! folded "$open"; then
     anchor=$open
   elif alive "$head"; then
