@@ -181,7 +181,7 @@ let
     };
     passthru.tests.smoke = permeance.tests.mkSmoke {
       name = "tmux";
-      description = "Verify tmux config loads without errors, uses the zsh wrapper, enables resurrect pane-content capture, turns passthrough off, copies through copy-dedent.sh, one paste buffer per copy without the indentation its lines share on screen, opens the link under the copy-mode cursor on Ctrl+Enter, leaves Alt+H to the shell and opens the pane below on Alt+Shift+V, goes to the next and previous pane on Ctrl+Tab and Ctrl+Shift+Tab, stacks a column's panes on Alt+Shift+Z, the focused one open under a list of the stack's titles, its own last, the others back round the stack, the next pane's right above it, each led by its pane's number in the stack, which a click opens, the border under the list in the focus colour and no empty row at the window's bottom, the folded panes waiting in a session of their own that the session keys leave out, the list drawn again for every change, two that come while it draws included, and unstacks them again, a header that goes after its stack was taken apart leaving the window's panes as they are, takes none of zsh's default keys but those it means to, reorders windows by dragging their status-bar name, renders sessions sorted-by-number so they can be dragged to reorder too, picks the nearer name when a click on the bar falls between two, keeps M-t's window after the current one in a full session by pushing the session's last window into a new session next to it, moves a window to another session without leaving a gap in the window numbers of the one it left, closes the session numbers up to 1..N even from a session 0, gives each session a color of its own, which a thin line under the window list is drawn in, dimmed but under the current window and the spaces at its ends, shows the current session's number and AI label at the left of the window list, which stays centred as if alone, goes to the next and previous session by number and lands a client whose session closes on the one before it by number, shows each window's AI name of one to three words in place of its program, the names and the session's label made on session and window switches, the label also set with M-N, marks the windows and sessions whose Claude is working, each mark breathing in its session's color, the current window's and your session's too, and tells tmux that Alacritty takes synchronized updates";
+      description = "Verify tmux config loads without errors, uses the zsh wrapper, enables resurrect pane-content capture, turns passthrough off, copies through copy-dedent.sh, one paste buffer per copy without the indentation its lines share on screen, opens the link under the copy-mode cursor on Ctrl+Enter, opens the pane below on Alt+H, goes to the next and previous pane on Ctrl+Tab and Ctrl+Shift+Tab, stacks a column's panes on Alt+Shift+Z, the focused one open under a list of the stack's titles, its own last, the others back round the stack, the next pane's right above it, each led by its pane's number in the stack, which a click opens, the border under the list in the focus colour and no empty row at the window's bottom, the folded panes waiting in a session of their own that the session keys leave out, the list drawn again for every change, two that come while it draws included, and unstacks them again, a header that goes after its stack was taken apart leaving the window's panes as they are, takes none of zsh's default keys but those it means to, reorders windows by dragging their status-bar name, renders sessions sorted-by-number so they can be dragged to reorder too, picks the nearer name when a click on the bar falls between two, keeps M-t's window after the current one in a full session by pushing the session's last window into a new session next to it, moves a window to another session without leaving a gap in the window numbers of the one it left, closes the session numbers up to 1..N even from a session 0, gives each session a color of its own, which a thin line under the window list is drawn in, dimmed but under the current window and the spaces at its ends, shows the current session's number and AI label at the left of the window list, which stays centred as if alone, goes to the next and previous session by number and lands a client whose session closes on the one before it by number, shows each window's AI name of one to three words in place of its program, the names and the session's label made on session and window switches, the label also set with M-N, marks the windows and sessions whose Claude is working, each mark breathing in its session's color, the current window's and your session's too, and tells tmux that Alacritty takes synchronized updates";
       script = ''
         # Each $(…) below runs its tmux server in a socket directory of its
         # own (fresh): kill-server returns before the server has exited, and a
@@ -419,12 +419,11 @@ let
           *) fail "M-w/M-W are '$close'" ;;
         esac
 
-        # Alt+H reaches the shell, which has Haiku explain the typed line; the
-        # pane below opens on M-V instead.
-        # In a stack, M-V opens the new pane into it (stack.sh add).
+        # M-h opens the pane below, or in a stack a new pane into it (stack.sh
+        # add); M-V, where it opened before, is left to the programs.
         below="$(binding root M-h)|$(binding root M-V)"
         case "$below" in
-          '|if-shell -F "#{@stack_head}" {'*'stack.sh add #{pane_id}'*'} { split-window -v -l 8 }') ok "M-h is left to the shell and M-V opens the pane below, or one into a stack" ;;
+          'if-shell -F "#{@stack_head}" {'*'stack.sh add #{pane_id}'*'} { split-window -v -l 8 }|') ok "M-h opens the pane below, or one into a stack, and M-V is left to the programs" ;;
           *) fail "M-h|M-V are '$below'" ;;
         esac
 
@@ -441,7 +440,7 @@ let
         # round the stack from the open pane, the previous pane at the top and
         # the next one right above the open pane's title. A folded pane leaves
         # the window for the stacks session. From a lone pane Alt+Shift+Z opens
-        # a pane below to stack with, M-V opens one more into the stack, a
+        # a pane below to stack with, M-h opens one more into the stack, a
         # click on a folded pane's title (the second line's) opens that pane,
         # Ctrl+Tab and Ctrl+Shift+Tab go through the stack's panes in their
         # order, Ctrl+Tab sending the pane it leaves to the top, the focus
@@ -524,7 +523,7 @@ let
           until_ 'H2,O13*|1|off' st
           name two
           until_ '-- 1 one ---|-- 2 two ---*' drawn
-          tmux send-keys -K -c "$client" M-V
+          tmux send-keys -K -c "$client" M-h
           until_ 'H3,O12*|2|off' st
           name three
           until_ '-- 2 two ---|-- 1 one ---|-- 3 three -*' drawn
@@ -588,9 +587,9 @@ let
         stacks=$(printf '%s\n' "$stacks" | tr '\n' ';')
         expected='H2,O13*|1|off;-- 1 one ---|-- 2 two ---*;H3,O12*|2|off;-- 2 two ---|-- 1 one ---|-- 3 three -*;50,50,50;-- 2 two ---|-- 1 one ---|-- 3 three -;50 #4a4aa8;-- 3 three -|-- 2 two ---|-- 1 one ---*;two;-- 1 one ---|-- 3 three -|-- 2 two ---*;three;two;two;H2,O13*|1|off;-- 1 one ---|-- 2 three -*;-- 1 one ---|-- 2 three -;three;-- 1 one ---|-- 2 three -*;1;colors 1:# stacks:;P16*|0|;P8,P3*,P3|0|;H3,O12*|2|off;P5,P5*,P4|0|;H3,O12*|2|off;P8*,P3,P3|0|;H3,O12*|2|off;1;'
         if [ "$stacks" = "$expected" ]; then
-          ok "Alt+Shift+Z stacks a column's panes, the focused one open under a list of the stack's titles, its own last and white while it has the focus, the others back round the stack, the previous one at the top and the next right above it, each led by its pane's number in the stack, with no line between two, the border under them in the focus colour end to end and no empty row at the window's bottom, folded panes waiting in a session of their own, which a click or Ctrl+Tab opens, M-V adds to and M-w closes; Alt+Shift+Z unstacks them in order, and a stack ends with its last pane but one, its header or its window"
+          ok "Alt+Shift+Z stacks a column's panes, the focused one open under a list of the stack's titles, its own last and white while it has the focus, the others back round the stack, the previous one at the top and the next right above it, each led by its pane's number in the stack, with no line between two, the border under them in the focus colour end to end and no empty row at the window's bottom, folded panes waiting in a session of their own, which a click or Ctrl+Tab opens, M-h adds to and M-w closes; Alt+Shift+Z unstacks them in order, and a stack ends with its last pane but one, its header or its window"
         else
-          fail "Alt+Shift+Z on a lone pane, M-V, the header, its lines' widths, the client and the line under the header, a click on the second title, Ctrl+Tab and the header, Ctrl+Tab and Ctrl+Shift+Tab, the focus on the header, M-w, a click on the open title from a pane beside the stack, a client on stacks, the colors, a folded pane killed, Alt+Shift+Z twice on a column of three, the header's process killed, then its window closed, left '$stacks', expected '$expected'"
+          fail "Alt+Shift+Z on a lone pane, M-h, the header, its lines' widths, the client and the line under the header, a click on the second title, Ctrl+Tab and the header, Ctrl+Tab and Ctrl+Shift+Tab, the focus on the header, M-w, a click on the open title from a pane beside the stack, a client on stacks, the colors, a folded pane killed, Alt+Shift+Z twice on a column of three, the header's process killed, then its window closed, left '$stacks', expected '$expected'"
         fi
 
         # The header keeps up with two changes that come while it draws.
@@ -830,6 +829,8 @@ let
         #   M-0…M-9  session <n>         digit-argument
         #   M-Enter  session picker      self-insert-unmeta (a newline)
         #   M-Tab    next session        self-insert-unmeta (a tab)
+        #   M-h      pane below          run-help (Alt+Shift+H still runs it),
+        #                                and .zshrc's Haiku explain on Alt+H
         #   M-n M-N  new session, label  history-search-forward
         #   M-q      detach              push-line
         #   M-S      resurrect save      spell-word (Alt+S still runs it)
@@ -841,7 +842,7 @@ let
         # says which side let go of it, tmux or zsh. A key newly taken can be
         # a new binding or, after a zsh upgrade, a new default, which the
         # check can't tell apart: it keeps no copy of zsh's earlier defaults.
-        taken_on_purpose="M-0 M-1 M-2 M-3 M-4 M-5 M-6 M-7 M-8 M-9 M-Enter M-N M-S M-Tab M-W M-n M-q M-t M-w"
+        taken_on_purpose="M-0 M-1 M-2 M-3 M-4 M-5 M-6 M-7 M-8 M-9 M-Enter M-N M-S M-Tab M-W M-h M-n M-q M-t M-w"
         if zsh_keys=$(env -i ${pkgs.zsh}/bin/zsh -f -c 'bindkey -M emacs' | awk -f ${zshKeys}) && [ -n "$zsh_keys" ]; then
           binds=()
           while IFS=$'\t' read -r key widgets; do
