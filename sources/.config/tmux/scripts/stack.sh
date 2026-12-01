@@ -17,7 +17,7 @@
 # Each member names its header in @stack_head. Each step signals the stacks
 # channel, on which the headers wait to redraw (wait-for). The steps:
 #   toggle <pane> <client>    stack the pane's column, or unstack its stack
-#   add <pane>                open a new pane into the pane's stack (M-V)
+#   add <pane>                open a new pane into the pane's stack (M-h)
 #   open <pane>               open a folded pane of a stack
 #   click <header> <line>     open the folded pane on that line of the header
 #   cycle <pane> <1|-1>       go to the next or the previous pane of the
