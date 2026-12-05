@@ -3,16 +3,41 @@
 
 __CLAUDE_FZF="--reverse --no-separator --keep-right --border none --cycle --height 70% --info=inline:'' --header-first --prompt='  ' --wrap-sign='' --scheme=path"
 
+# The claude flake, which the terminal doesn't build: GitHub's main branch,
+# which Nix looks for a newer commit of at most once an hour, or what
+# CLAUDE_FLAKE names, such as a commit (github:Runeword/claude/<rev>) or a
+# checkout. A launch is `nix run` of it, and the pickers, ca and Alt+H (.zshrc)
+# run its programs by store path, through __claude_flake_bin.
+__claude_flake() {
+  printf '%s' "${CLAUDE_FLAKE:-github:Runeword/claude}"
+}
+
+# The store path of program $2 of the claude flake's package $1: default, which
+# holds claude, claude-launch and claude-plugins, or claude-sessions. Nix builds
+# it when it isn't in the store, as `nix run` does for a launch, and leaves no
+# ./result. A full path, since an fzf preview or bind runs it in a shell of its
+# own, which has none of these functions.
+__claude_flake_bin() {
+  local flake out
+  flake=$(__claude_flake)
+  if ! out=$(nix build --no-link --print-out-paths "$flake#$1"); then
+    echo "claude: nix could not build $flake#$1" >&2
+    return 1
+  fi
+  printf '%s/bin/%s\n' "$out" "$2"
+}
+
 # The terminal's part of a claude launch: which profile (the instance), which
 # plugins and credentials, and which window. The launch itself is claude-launch,
-# from the claude package (github:Runeword/claude's launcher/claude-launch.bash),
+# which `nix run` of the claude flake starts (its launcher/claude-launch.bash),
 # in the window it opens: it prepares the profile, drops what a session planted
 # there and in the project, loads the plugins and their secrets, takes the
 # open-session lock claude-sessions reads, and runs claude under claude-sandbox
 # (Linux), claude-macos (a macOS session holding a credential) or claude-vm,
 # failing closed. Every argument is claude's; how to start it goes in its
 # environment, which a `tmux new-window` pane takes from the tmux server, not
-# from this shell, so __claude_build_cmd spells each part out in the command.
+# from this shell, so __claude_build_cmd spells each part out in the command,
+# and nix hands it on.
 
 # Build __CLAUDE_CMD, the launch for this shell to eval, and __CLAUDE_PANE_CMD,
 # the same for a new tmux window, from __claude_instance, __claude_args and what
@@ -28,18 +53,20 @@ __CLAUDE_FZF="--reverse --no-separator --keep-right --border none --cycle --heig
 #   unset, claude-launch's default ones.
 # - __CLAUDE_LAUNCHER=claude-vm, a local of __claude_vm's: the microVM.
 # __claude_args stays shell-quoted, one word per argument, so an option's value
-# (--resume <id>, --model <name>) stays a word of its own. claude-launch is
-# resolved here, to a full path: the pane gets the tmux server's PATH.
-# What refuses a launch (the sandbox's cwd gate, a profile claude-launch didn't
-# make, a plugin the config doesn't have) is said in the pane, which tmux would
-# close at once: __CLAUDE_PANE_CMD keeps it open until a key is pressed when
-# claude-launch fails (remain-on-exit failed-key). The pane sets that on itself
-# before anything runs, so a window made detached gets it too, and the shell
-# that evals __CLAUDE_CMD keeps its own pane as it is.
+# (--resume <id>, --model <name>) stays a word of its own, after the -- that
+# ends nix's options. nix is resolved here, to a full path: the pane gets the
+# tmux server's PATH.
+# What refuses a launch (nix failing to fetch or build the flake, the sandbox's
+# cwd gate, a profile claude-launch didn't make, a plugin the config doesn't
+# have) is said in the pane, which tmux would close at once: __CLAUDE_PANE_CMD
+# keeps it open until a key is pressed when the launch fails (remain-on-exit
+# failed-key). The pane sets that on itself before anything runs, so a window
+# made detached gets it too, and the shell that evals __CLAUDE_CMD keeps its
+# own pane as it is.
 __claude_build_cmd() {
-  local launch words="" keep="" tmux_bin sh_bin
-  if ! launch=$(command -v claude-launch); then
-    echo "claude: claude-launch not found on PATH; rebuild the terminal to pick it up" >&2
+  local nix_bin launch words="" keep="" tmux_bin sh_bin
+  if ! nix_bin=$(command -v nix); then
+    echo "claude: nix not found on PATH, so claude can't run from its flake" >&2
     return 1
   fi
   [ "${CLAUDE_SANDBOX_ALLOW_GH:-0}" = 1 ] && words="${words}CLAUDE_SANDBOX_ALLOW_GH=1 "
@@ -53,7 +80,7 @@ __claude_build_cmd() {
   words="${words}CLAUDE_CONFIG_DIR=\$HOME/$(__claude_profile) "
   [ -n "${__CLAUDE_PLUGINS+x}" ] && words="${words}CLAUDE_PLUGINS=$(printf '%q' "$__CLAUDE_PLUGINS") "
   [ "${__CLAUDE_LAUNCHER:-}" = claude-vm ] && words="${words}CLAUDE_LAUNCH_VM=1 "
-  launch="$(printf '%q' "$launch") $__claude_args"
+  launch="$(printf '%q' "$nix_bin") run $(printf '%q' "$(__claude_flake)") -- $__claude_args"
   __CLAUDE_CMD="$words$launch"
   if tmux_bin=$(command -v tmux) && sh_bin=$(command -v sh); then
     keep="$(printf '%q' "$sh_bin") -c $(printf '%q' "$(printf '%q' "$tmux_bin") set-option -p -t \"\$TMUX_PANE\" remain-on-exit failed-key 2>/dev/null; exec \"\$@\"") sh "
@@ -87,10 +114,11 @@ __claude_init() {
 }
 
 # The plugin picker (leader cpl): a launch with exactly the plugins picked,
-# among those claude-plugins lists.
+# among those the claude flake's claude-plugins lists.
 __claude_init_fzf() {
-  local selected __CLAUDE_PLUGINS
-  selected=$(claude-plugins | eval fzf --multi "$__CLAUDE_FZF") || return 1
+  local selected __CLAUDE_PLUGINS plugins_bin
+  plugins_bin=$(__claude_flake_bin default claude-plugins) || return 1
+  selected=$("$plugins_bin" | eval fzf --multi "$__CLAUDE_FZF") || return 1
   __CLAUDE_PLUGINS=$(printf '%s' "$selected" | tr '\n' ' ')
   __claude_init "$@"
 }
@@ -125,11 +153,13 @@ __claude_vm() {
 # settings, so a repository's settings can't redirect the call, signed in with
 # pass's claude/oauth-token (a token from `claude setup-token`, or a Console API
 # key), which reaches this call's environment alone. Haiku at low effort, so
-# the answer comes in seconds.
+# the answer comes in seconds. The claude is the claude flake's
+# (__claude_flake_bin).
 __claude_ask() {
-  local question="" cred name rules
+  local question="" cred name rules claude_bin
   vared -p 'claude › ' question || return 0
   [ -n "$question" ] || return 0
+  claude_bin=$(__claude_flake_bin default claude) || return 1
   cred=$(pass show claude/oauth-token) || return 1
   cred=${cred%%$'\n'*}
   case $cred in
@@ -145,7 +175,7 @@ __claude_ask() {
     unset CLAUDE_CONFIG_DIR
     export "$name=$cred"
     printf '%s\n' "$question" |
-      command claude -p --safe-mode --model haiku --effort low --tools '' \
+      "$claude_bin" -p --safe-mode --model haiku --effort low --tools '' \
         --strict-mcp-config --no-session-persistence --setting-sources user \
         --system-prompt "$rules"
   )
@@ -354,11 +384,12 @@ __claude_plugins() {
 # filter too, so the hosts it calls go in CLAUDE_SANDBOX_NET_ALLOW. Takes what
 # __claude takes: the instance, then claude's arguments.
 __claude_connect() {
-  local selected c picked=""
+  local selected c picked="" plugins_bin
+  plugins_bin=$(__claude_flake_bin default claude-plugins) || return 0
   selected=$(
     {
       printf '%s\n' firebase jira gh
-      claude-plugins --mcp
+      "$plugins_bin" --mcp
     } | eval fzf --multi "$__CLAUDE_FZF"
   ) || return 0
   # Locals: __claude reads them (a function sees its caller's locals), and the
@@ -375,7 +406,7 @@ __claude_connect() {
     esac
   done <<<"$selected"
   local __CLAUDE_PLUGINS
-  __CLAUDE_PLUGINS="$(claude-plugins --default | tr '\n' ' ')${picked# }"
+  __CLAUDE_PLUGINS="$("$plugins_bin" --default | tr '\n' ' ')${picked# }"
   __claude "$@"
 }
 
@@ -401,25 +432,20 @@ __claude_debug() {
 }
 
 # claude-sessions (github:Runeword/claude's packages/sessions) reads the
-# transcripts for the session pickers and backs the open sessions up; the
-# terminal ships it.
-__claude_sessions_on_path() {
-  command -v claude-sessions >/dev/null && return 0
-  echo "claude-sessions is not on PATH: rebuild, then open a new terminal" >&2
-  return 1
-}
+# transcripts for the session pickers and backs the open sessions up. Each of
+# them runs the claude flake's, by store path, from its local sessions_bin,
+# which __claude_sessions_fzf reads too.
 
 # fzf over the past sessions of the current directory, each previewed as its
 # conversation, for the three pickers below: the instance, then fzf options for
-# eval.
+# eval. claude-sessions is the caller's sessions_bin.
 __claude_sessions_fzf() {
-  __claude_sessions_on_path || return 1
   (
     export CLAUDE_CONFIG_DIR="$HOME/.claude-$1"
     shift
-    claude-sessions list | eval fzf "$__CLAUDE_FZF" \
+    "$sessions_bin" list | eval fzf "$__CLAUDE_FZF" \
       "--delimiter='\t' --with-nth=2.." \
-      "--preview='claude-sessions preview {1}'" \
+      "--preview='$sessions_bin preview {1}'" \
       "--preview-window='right,60%,border-none,wrap'" "$*"
   )
 }
@@ -427,10 +453,11 @@ __claude_sessions_fzf() {
 # Pick a past session of the current directory and resume it. The instance is
 # the first argument, as for __claude.
 __claude_sessions() {
-  local instance=1 id
+  local instance=1 id sessions_bin
   if [ "$1" != "" ] && [ "$1" -eq "$1" ] 2>/dev/null; then
     instance="$1"
   fi
+  sessions_bin=$(__claude_flake_bin claude-sessions claude-sessions) || return 0
   id=$(__claude_sessions_fzf "$instance" --accept-nth=1 "--header='enter: resume'") || return 0
   __claude "$instance" --resume "$id"
 }
@@ -440,10 +467,11 @@ __claude_sessions() {
 # was, for cs to resume later. The instance is the first argument, as for
 # __claude.
 __claude_sessions_fork() {
-  local instance=1 id
+  local instance=1 id sessions_bin
   if [ "$1" != "" ] && [ "$1" -eq "$1" ] 2>/dev/null; then
     instance="$1"
   fi
+  sessions_bin=$(__claude_flake_bin claude-sessions claude-sessions) || return 0
   id=$(__claude_sessions_fzf "$instance" --accept-nth=1 "--header='enter: fork'") || return 0
   __claude "$instance" --resume "$id" --fork-session
 }
@@ -455,12 +483,13 @@ __claude_sessions_fork() {
 # `claude-sessions rm`, which reads the y/N from the terminal and leaves what
 # it erased on screen. The instance is the first argument, as for __claude.
 __claude_sessions_rm() {
-  local instance=1
+  local instance=1 sessions_bin
   if [ "$1" != "" ] && [ "$1" -eq "$1" ] 2>/dev/null; then
     instance="$1"
   fi
+  sessions_bin=$(__claude_flake_bin claude-sessions claude-sessions) || return 0
   __claude_sessions_fzf "$instance" --multi "--header='tab: mark · enter: erase'" \
-    "--bind='enter:become(claude-sessions rm -ask {+1})'" || return 0
+    "--bind='enter:become($sessions_bin rm -ask {+1})'" || return 0
 }
 
 # Save the sessions open on this machine, in every profile, for
@@ -470,8 +499,9 @@ __claude_sessions_rm() {
 # sandboxed session but one; it keeps its 20 newest backups in
 # $XDG_STATE_HOME/claude-sessions, read-only in the sandbox.
 __claude_sessions_save() {
-  __claude_sessions_on_path || return 0
-  claude-sessions backup
+  local sessions_bin
+  sessions_bin=$(__claude_flake_bin claude-sessions claude-sessions) || return 0
+  "$sessions_bin" backup
 }
 
 # Start sessions of the backups again, each in a tmux window of its own,
@@ -490,32 +520,32 @@ __claude_sessions_save() {
 # again can leave a gap in the session numbers, which __tmux_renumber_sessions
 # (tmux.sh) then closes, as when a session closes.
 __claude_sessions_restore() {
-  __claude_sessions_on_path || return 0
   if [ -z "$TMUX" ]; then
     echo "claude: restoring opens a tmux window for each session; run it in tmux" >&2
     return 0
   fi
-  local sd sdq step rows id instance dir conns net plugins tsession title _
+  local sd sdq step rows id instance dir conns net plugins tsession title _ sessions_bin
+  sessions_bin=$(__claude_flake_bin claude-sessions claude-sessions) || return 0
   sd=$(mktemp -d "${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/claude-restore.XXXXXX") || return 0
   sdq=$(__shell_quote "$sd")
   # key's args end with {+n}, which expands to one word per marked row. The
   # ctrl-a bind keeps $FZF_SELECT_COUNT/$FZF_MATCH_COUNT single-quoted so fzf
   # (not the shell) expands them.
-  step="claude-sessions restore key $sdq"
-  if claude-sessions restore start "$sd"; then
+  step="$sessions_bin restore key $sdq"
+  if "$sessions_bin" restore start "$sd"; then
     # shellcheck disable=SC2016
     fzf "${_GIT_FZF_DEFAULT[@]}" --no-keep-right \
       --bind "enter:transform($step enter {n} {+n})" \
       --bind "right:transform($step right {n} {+n})" \
       --bind "left:transform($step left {n} {+n})" \
       --bind "esc:transform($step esc {n} {+n})" \
-      --bind "load:transform(claude-sessions restore load $sdq)" \
+      --bind "load:transform($sessions_bin restore load $sdq)" \
       --bind "tab:select+down" \
       --bind "btab:deselect+up" \
       --bind 'ctrl-a:transform([ "${FZF_SELECT_COUNT:-0}" -eq "${FZF_MATCH_COUNT:-0}" ] && echo deselect-all || echo select-all)' \
-      --preview "claude-sessions restore show $sdq {n}" \
+      --preview "$sessions_bin restore show $sdq {n}" \
       --preview-window='right,60%,border-none,wrap' <"$sd/backups" >/dev/null
-    rows=$(claude-sessions restore picked "$sd")
+    rows=$("$sessions_bin" restore picked "$sd")
   fi
   rm -rf "$sd"
   [ -n "$rows" ] || return 0
