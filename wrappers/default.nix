@@ -2,9 +2,6 @@
   pkgs,
   configPath,
   permeance,
-  # github:Runeword/claude's wrapper builder.
-  mkClaude,
-  claudeSandbox,
 }:
 let
   files = import ../lib/files.nix {
@@ -18,26 +15,16 @@ let
       permeance
       ;
   };
-  claude = import ./claude.nix {
-    inherit
-      pkgs
-      permeance
-      git
-      mkClaude
-      claudeSandbox
-      ;
-  };
   zsh = import ./zsh {
     inherit
       pkgs
       files
       permeance
-      claude
       ;
   };
 in
 {
-  inherit zsh claude git;
+  inherit zsh git;
   tmux = import ./tmux.nix {
     inherit
       pkgs
