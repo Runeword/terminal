@@ -9,7 +9,9 @@
 // paths and quote (paths.go) back git.bash's other file pickers: they list
 // the paths each one picks from, and quote the picked ones for its command.
 // tree and tree-quote (tree.go) do the same for the log picker's file step,
-// which shows a commit's files as a tree.
+// which shows a commit's files as a tree. log-rows and path-rows (rows.go)
+// lay out the log and diff pickers' rows, log-rows from a cache of each
+// commit's facts (logcache.go) that log-fill (logfill.go) fills.
 //
 // Only whole hunks are ever emitted, each one's lines as git diff wrote them,
 // so the reconstructed patch is valid. Its line numbers are git diff's only in
@@ -28,6 +30,9 @@
 //	git-hunk-pick quote [PREFIX]                <picked # the picked paths as shell words
 //	git-hunk-pick tree KIND REV                         # a revision's paths as tree rows (tree.go)
 //	git-hunk-pick tree-quote KIND REV [PREFIX]  <picked # the picked rows' paths as shell words
+//	git-hunk-pick log-rows [--all] COLUMNS              # the newest commits' rows, or all (rows.go)
+//	git-hunk-pick path-rows KIND COLUMNS                # a kind's paths as rows (rows.go)
+//	git-hunk-pick log-fill                              # fill the log cache for HEAD (logfill.go)
 //
 // With --sum, assemble refuses (exit 1, no output) unless the hunks it would
 // print have that digest (patchSum, of them as git diff wrote them): the
@@ -338,7 +343,7 @@ func fatal(msg string) {
 
 func main() {
 	if len(os.Args) < 2 {
-		fatal("usage: git-hunk-pick <list|assemble [--sum SUM] INDEX...>  (diff on stdin), <files|key|load|hint|finalize> SD ..., paths KIND [REV], quote [PREFIX], tree KIND REV, tree-quote KIND REV [PREFIX], log-rows COLUMNS, or path-rows KIND COLUMNS")
+		fatal("usage: git-hunk-pick <list|assemble [--sum SUM] INDEX...>  (diff on stdin), <files|key|load|hint|finalize> SD ..., paths KIND [REV], quote [PREFIX], tree KIND REV, tree-quote KIND REV [PREFIX], log-rows [--all] COLUMNS, path-rows KIND COLUMNS, or log-fill")
 	}
 
 	switch os.Args[1] {
@@ -359,6 +364,11 @@ func main() {
 		return
 	case "log-rows", "path-rows":
 		if err := runRows(os.Args[1], os.Args[2:], os.Stdout); err != nil {
+			fatal(err.Error())
+		}
+		return
+	case "log-fill":
+		if err := runLogFill(); err != nil {
 			fatal(err.Error())
 		}
 		return
