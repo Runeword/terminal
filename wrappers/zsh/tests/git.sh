@@ -37,9 +37,11 @@ esac
 
 # gl (__git_log), on a real repo through the real git-hunk-pick and
 # fzf (log-rows lays the rows out; its own tests cover how): each row
-# is as wide as fzf's list, COLUMNS - 3, shown as fzf shows it
-# ({1} {6}{3}{4}{2}), numbered from 1 for the newest, right-aligned to
-# the 10 commits' two digits. The newest, two minutes old, only
+# is as wide as fzf's list, COLUMNS - 3, shown as fzf shows it (its
+# fields in order, a 0x1f drawn as nothing), numbered from 1 for the
+# newest, right-aligned to the 10 commits' two digits, and the whole
+# history (log-rows --all, which the picker swaps in) is the same
+# rows. The newest, two minutes old, only
 # deletes files: - in bold red, the verb it stands for (Delete)
 # dropped, and how long ago it was made in place of its date and time;
 # the oldest only adds one: + in bold green, its date and time; an
@@ -69,16 +71,18 @@ gl='. @zsh@/.config/shell/functions/git.bash
   fzf() { case "$*" in *"--accept-nth={n}"*) f=tree q=f8 ;; *) f=log q=zebra ;; esac; tee "$HOME/gl-$f" | @fzf@/bin/fzf --filter=$q "$@"; }
   COLUMNS=60 EDITOR=ed __git_log'
 gl_head=$(cd "$HOME/gl" && @git@/bin/git rev-parse --short HEAD)
-if [ "$(cd "$HOME/gl" && PATH=@hunkPick@/bin:@git@/bin:$PATH TZ=UTC @zsh@/bin/zsh -f -c "$gl")" = "GL_OPEN=log GL_COMMIT=$gl_head GL_PATH='f8' ed" ] &&
-  [ "$(sed 's/\x1b\[[0-9;]*m//g' "$HOME/gl-log" | awk -F '\037' '{ print length($1 " " $6 $3 $4 $2) }' | sort -u)" = 57 ] &&
+# GIT_HUNK_PICK_LOG_FILL=0: log-rows starts no log-fill in the background.
+if [ "$(cd "$HOME/gl" && GIT_HUNK_PICK_LOG_FILL=0 PATH=@hunkPick@/bin:@git@/bin:$PATH TZ=UTC @zsh@/bin/zsh -f -c "$gl")" = "GL_OPEN=log GL_COMMIT=$gl_head GL_PATH='f8' ed" ] &&
+  [ "$(sed 's/\x1b\[[0-9;]*m//g' "$HOME/gl-log" | awk -F '\037' '{ print length($1 $2 $3 $4 $5) }' | sort -u)" = 57 ] &&
   awk -F '\037' -v red="$(printf '\33[1;38;2;168;77;95m-\33[0m ')" -v green="$(printf '\33[1;38;2;47;143;83m+\33[0m ')" '
-    NR == 1 && $1 == " 1" && $2 == "a, 2 minutes ago" && $4 ~ /^ zebra +$/ && $6 == red { n++ }
-    NR == 2 && $1 == " 2" && $4 ~ /^ Empty +$/ && $6 == "  " { n++ }
-    NR == 10 && $1 == "10" && $2 == "a, 23-11-14 22:13" && $4 ~ /^ f1 +$/ && $6 == green { n++ }
-    END { exit !(n == 3 && NR == 10) }' "$HOME/gl-log"; then
-  ok "gl, on a real repo through the real fzf, lists commits numbered from 1, right-aligned and unsearched, each row as wide as fzf's list, their change in its colour in place of the verb it stands for and their author and date flush right, the date how long ago a commit of the last hour was made and an older one's date and time, and starts Neovim's own gl on the file picked in its commit's tree, on that commit, without opening the file"
+    NR == 1 && $1 == " 1 " && $5 == "a, 2 minutes ago" && $4 ~ /^ zebra +$/ && $2 == red { n++ }
+    NR == 2 && $1 == " 2 " && $4 ~ /^ Empty +$/ && $2 == "  " { n++ }
+    NR == 10 && $1 == "10 " && $5 == "a, 23-11-14 22:13" && $4 ~ /^ f1 +$/ && $2 == green { n++ }
+    END { exit !(n == 3 && NR == 10) }' "$HOME/gl-log" &&
+  [ "$(cd "$HOME/gl" && GIT_HUNK_PICK_LOG_FILL=0 PATH=@git@/bin:$PATH TZ=UTC @hunkPick@/bin/git-hunk-pick log-rows --all 60)" = "$(cat "$HOME/gl-log")" ]; then
+  ok "gl, on a real repo through the real fzf, lists commits numbered from 1, right-aligned and unsearched, each row as wide as fzf's list, their change in its colour in place of the verb it stands for and their author and date flush right, the date how long ago a commit of the last hour was made and an older one's date and time, the whole history as the same rows, and starts Neovim's own gl on the file picked in its commit's tree, on that commit, without opening the file"
 else
-  fail "gl, on a real repo through the real fzf, lists commits without their right-aligned number from 1, searches it, makes a row other than as wide as fzf's list, shows a change other than in its colour in place of its verb, dates a commit other than by how long ago (last hour) or its date and time, or does not start Neovim's own gl on the file picked in its commit's tree, on that commit, without opening the file"
+  fail "gl, on a real repo through the real fzf, lists commits without their right-aligned number from 1, searches it, makes a row other than as wide as fzf's list, shows a change other than in its colour in place of its verb, dates a commit other than by how long ago (last hour) or its date and time, lists the whole history as other rows, or does not start Neovim's own gl on the file picked in its commit's tree, on that commit, without opening the file"
 fi
 
 # Given a commit, as Neovim's gl (gl.nvim) runs it on the one picked
@@ -328,4 +332,28 @@ if [ "$(@zsh@/bin/zsh -f -c "$gljk")" = "GL_OPEN=log GL_COMMIT=abc GL_PATH=row e
   ok "with the search off, J/K scroll the preview of each of gl's steps down and up 2 lines: its commits', then their files', of one commit or of several"
 else
   fail "J/K do not scroll the preview of one of gl's steps: its commits', or their files', of one commit or of several"
+fi
+
+# The commits' step lists the newest commits (log-rows) and, once fzf
+# has loaded them, swaps in the whole history, as wide (log-rows --all
+# with the same COLUMNS), once fzf has read it whole (reload-sync), and
+# once only (unbind), the marks kept by their hash (--id-nth=3, the
+# hash's field) and nothing waiting on it (no --track). The stand-in fzf
+# picks only when handed all of that, in the commits' step, and picks in
+# the files' step.
+glr='. @zsh@/.config/shell/functions/git.bash
+  git() { :; }
+  git-hunk-pick() { case $1 in log-rows) echo abc ;; tree) echo row ;; tree-quote) tr -d "\0" ;; esac; }
+  fzf() {
+    case "$*" in
+      *--track*) ;;
+      *"--accept-nth={n}"*) head -n 1 ;;
+      *"--accept-nth=3 --id-nth=3 "*"--bind load:reload-sync(git-hunk-pick log-rows --all 60)+unbind(load)"*) head -n 1 ;;
+    esac
+  }
+  COLUMNS=60 EDITOR=ed __git_log'
+if [ "$(@zsh@/bin/zsh -f -c "$glr")" = "GL_OPEN=log GL_COMMIT=abc GL_PATH=row ed" ]; then
+  ok "gl's commits' step swaps in the whole history, as wide, once it has loaded the newest commits and read the rest whole, keeping the marks by hash and blocking nothing"
+else
+  fail "gl's commits' step never swaps in the whole history, swaps it in before it is read whole, at another width or more than once, loses the marks or blocks on it"
 fi
