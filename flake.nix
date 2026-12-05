@@ -16,24 +16,12 @@
   inputs.permeance.url = "git+ssh://git@github.com/Runeword/permeance?ref=main&shallow=1";
   inputs.permeance.inputs.nixpkgs.follows = "nixpkgs";
 
+  # The sandbox launchers, which checks/claude-sandbox.nix dry-runs against this
+  # tree's pins, and .github/scripts/macos-sandbox.sh runs on a Mac. A launch
+  # runs the claude flake's own: claude.bash runs that flake from GitHub, and it
+  # is no input here.
   inputs.claude-sandbox.url = "git+ssh://git@github.com/Runeword/claude-sandbox?ref=main&shallow=1";
   inputs.claude-sandbox.inputs.nixpkgs.follows = "nixpkgs";
-
-  # The claude wrapper (wrappers/claude.nix builds it with this terminal's git).
-  # Public, so no token; every input it shares with this flake follows this
-  # one's, so claude's tools and launchers are the terminal's builds.
-  inputs.claude.url = "github:Runeword/claude";
-  inputs.claude.inputs.nixpkgs.follows = "nixpkgs";
-  inputs.claude.inputs.lefthook.follows = "lefthook";
-  inputs.claude.inputs.permeance.follows = "permeance";
-  inputs.claude.inputs.claude-sandbox.follows = "claude-sandbox";
-  inputs.claude.inputs.nix-index-database.follows = "nix-index-database";
-
-  # comma's prebuilt index, on claude's PATH. Only the claude flake uses it:
-  # an input here, which that flake's follows, so this repository's input
-  # updates keep the index fresh.
-  inputs.nix-index-database.url = "github:nix-community/nix-index-database";
-  inputs.nix-index-database.inputs.nixpkgs.follows = "nixpkgs";
 
   # inputs.hello-flake.url = "github:sbellem/hello-flake";
 
@@ -49,18 +37,10 @@
         pkgs: configPath:
         import ./wrappers {
           inherit pkgs configPath;
-          inherit (inputs.claude.lib) mkClaude;
           permeance = mkPermeance pkgs;
-          claudeSandbox = mkClaudeSandbox pkgs;
         };
 
-      mkTools =
-        pkgs: wrappers:
-        import ./packages {
-          inherit pkgs;
-          claudePackages = inputs.claude.packages.${pkgs.stdenv.hostPlatform.system};
-        }
-        ++ builtins.attrValues wrappers;
+      mkTools = pkgs: wrappers: import ./packages { inherit pkgs; } ++ builtins.attrValues wrappers;
 
       mkTerminal =
         pkgs: configPath: tools:
@@ -133,6 +113,11 @@
             ) wrappers
             // {
               alacritty = terminal.passthru.tests.smoke;
+              claude-sandbox = import ./checks/claude-sandbox.nix {
+                inherit pkgs;
+                permeance = mkPermeance pkgs;
+                claudeSandbox = mkClaudeSandbox pkgs;
+              };
               unit-tests =
                 let
                   failures = pkgs.lib.runTests unitTests;
