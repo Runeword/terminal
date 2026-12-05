@@ -684,18 +684,26 @@ __git_log() {
   fi
 
   # A commit's row is its number, its change, its hash and subject, then its
-  # author and date flush right (git-hunk-pick log-rows, rows.go). Its fields
-  # are 0x1f-separated: the number, author and date, hash, subject, git log
-  # --oneline's line (not shown) and the change. The delimiter's second half
-  # (^ *[0-9]+ ) splits the number and its space off the row shown, so that
-  # the search skips it (--nth=2..): in the row read, 0x1f follows the
-  # number, and it can't match there. fzf prints the hash of the row picked,
-  # or of each row Tab marked (--multi): the files step then lists the files
-  # of all of them (see below). Both steps start with the search off and
-  # stop the cursor at either end of the list, as every picker does
+  # author and date flush right (git-hunk-pick log-rows, rows.go), its fields
+  # 0x1f-separated in that order, which fzf draws as nothing: no --with-nth
+  # to keep a second copy of each row, nor a regular expression to split it
+  # on (fzf loads nixpkgs' 1.13M rows in a second, not 19). The search skips
+  # the number (--nth=2..), and fzf prints the hash of the row picked, or of
+  # each row Tab marked (--multi): the files step then lists the files of all
+  # of them (see below). log-rows lists the newest 300 commits, from a cache
+  # of each commit's facts it keeps in the git directory (logcache.go): 20 ms,
+  # where the whole history took nixpkgs 3 minutes. Once fzf has loaded
+  # them, it swaps in the whole history (log-rows --all, as wide) as soon as
+  # it has read it whole (reload-sync: 1.7 s for nixpkgs, the page searched
+  # meanwhile), the marks kept by their hash (--id-nth), the cursor on its
+  # row (the page is the history's first rows) and nothing waiting on it (no
+  # --track). It swaps at once, not at the first search: fzf keeps the marks
+  # of the rows the query matches only. Both steps start with the search off
+  # and stop the cursor at either end of the list, as every picker does
   # (_GIT_FZF_BASE).
   local -a log_view=(
-    --ansi --delimiter=$'\x1f|^ *[0-9]+ ' '--with-nth={1} {6}{3}{4}{2}' --nth=2.. --accept-nth=3 --multi
+    --ansi --delimiter=$'\x1f' --nth=2.. --accept-nth=3 --id-nth=3 --multi
+    --bind "load:reload-sync(git-hunk-pick log-rows --all $COLUMNS)+unbind(load)"
   )
   # Given a commit, gl lists its files alone: Neovim's gl (gl.nvim) runs it
   # so on the commit picked here (see below).
