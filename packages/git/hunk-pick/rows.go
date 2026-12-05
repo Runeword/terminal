@@ -15,29 +15,36 @@ package main
 // words it (23 minutes ago), when that is less than an hour, and the local
 // date and time otherwise, the year in two digits (26-10-24 14:30).
 //
-// A commit's row (log-rows COLUMNS):
+// A commit's row (log-rows [--all] COLUMNS):
 //
-//	NUMBER 0x1f AUTHOR, DATE 0x1f HASH 0x1f SUBJECT 0x1f HASH FULL-SUBJECT 0x1f CHANGE
+//	NUMBER␠ 0x1f CHANGE 0x1f HASH 0x1f ␠SUBJECT␠ 0x1f AUTHOR, DATE
 //
-// git log prints each commit's line (logFormat), then its files' statuses,
-// which give its change. A subject that starts with the verb its change
-// stands for, as auto-commit writes them (Add, Delete or Remove, Update),
-// loses it. git pads the subject, or cuts it, up to column COLUMNS - 7 less
-// the number's width, and adds a space, so that a row is as wide as fzf's
-// list: COLUMNS less its pointer, marker and scrollbar columns, the change's
-// two, and the number and its space. git counts that column from the start of
-// the line, so it prints the author and date first, and fzf shows them last:
-// the subject then ends where they leave it room. git prints the date and
-// time, 14 columns wide, and at the end of the line the commit's time in
-// seconds and how long ago that was, which goes in their place for a commit
-// of the last hour. The room the verb or the shorter date leaves goes back to
-// the subject: as spaces where git padded it, or as more of it where git cut
-// it short. A subject cut short that holds more than ASCII keeps its verb,
-// and gets the date's room as spaces after git's cut: its count of runes
-// isn't its width. The numbers are as wide as the count of commits, which git
-// rev-list gives first. HASH FULL-SUBJECT is git log --oneline's line, which
-// fzf doesn't show. A line whose subject holds a 0x1f goes out as git printed
-// it, its fields unknown.
+// is its fields in the order fzf shows them, which draws a 0x1f as nothing:
+// so the picker needs no --with-nth, which keeps a second copy of every row,
+// and fzf splits a row on one byte, not a regular expression (the 1.13M rows
+// of nixpkgs load in about a second instead of 19). The subject is padded,
+// or cut short with "..", so that the author and date end at column COLUMNS -
+// 3, as wide as fzf's list (COLUMNS less its pointer, marker and scrollbar
+// columns), every width counted in the columns a terminal draws (textWidth).
+// A subject that starts with the verb its change stands for, as auto-commit
+// writes them (Add, Delete or Remove, Update), loses it. A commit whose
+// change isn't known yet (see below) shows none.
+//
+// log-rows lists the newest logPage commits, and log-rows --all the whole
+// history, numbered alike, which the picker swaps in once its search is used
+// or its cursor nears the page's end. Both take each commit's facts
+// (commitFacts) from the log cache (logcache.go), which keeps them under the
+// commit's hash: git keeps nothing that says what a commit did to files, so a
+// change takes a tree diff (git log --name-status), 0.17 ms a commit in
+// nixpkgs, 3 minutes for its whole history. log-rows reads the page's facts
+// from git log (5 ms) and only their changes from the cache, diffing the
+// commits it lacks and keeping what it learns, then starts log-fill
+// (logfill.go) in the background, which fills the cache with the rest of the
+// history, once. --all reads the history's order from git rev-list (0.8 s
+// for nixpkgs) and the facts from the cache, asking git log only for those
+// it lacks. The numbers are as wide as the history's count of commits: --all
+// knows it, and keeps it in the cache for log-rows, which can't count without
+// walking the whole history (0.6 s).
 //
 // A path's row (path-rows KIND COLUMNS, run from the repo root, as paths is):
 //
@@ -175,165 +182,392 @@ func lastSaved(p string) (time.Time, bool) {
 	return fi.ModTime(), true
 }
 
-// logFormat is git log's format for a commit's line, its subject padded or cut
-// up to column col: a 0x1e, then the author and date, the hash, the subject
-// between spaces, git log --oneline's line, the commit's time in seconds and
-// how long ago that was.
-func logFormat(col int) string {
-	return "%x1e%an, %ad%x1f%h%x1f %<|(" + strconv.Itoa(col) + ",trunc)%s %x1f%h %s%x1f%at%x1f%ar"
+// commitFacts is what a commit's row shows: all of it fixed by the commit, so
+// that the log cache keeps it under the commit's hash for good.
+type commitFacts struct {
+	hash    string // the commit's hash, in hex
+	abbrev  int    // the length of git's abbreviation of it (%h)
+	author  string // %an
+	at      int64  // when it was authored, in Unix seconds (%at)
+	subject string // %s
+	change  byte   // what it does to files: one of the changes below
 }
 
-// logArgs are the arguments of the git log that logRows reads: each commit's
-// line, then its files' statuses, a merge's against its first parent.
-func logArgs(col int) []string {
-	return []string{
-		"log", "--no-renames", "--diff-merges=first-parent", "--name-status",
-		"--date=format-local:%y-%m-%d %H:%M", "--format=" + logFormat(col),
-	}
+// A commit's change, from its files' statuses (changeFlags), or not known
+// yet, for a commit log-fill hasn't diffed.
+const (
+	changeUnknown byte = iota
+	changeNone         // no file: an empty commit, or a merge that brings nothing in
+	changeAdd          // it only adds files
+	changeDelete       // it only deletes files
+	changeUpdate       // anything else
+)
+
+// changeBadges are the changes' badges, an unknown one shown as none.
+var changeBadges = [...]string{
+	changeUnknown: noBadge, changeNone: noBadge,
+	changeAdd: addBadge, changeDelete: deleteBadge, changeUpdate: updateBadge,
 }
 
-// pad returns n spaces, none for n < 1.
-func pad(n int) string { return strings.Repeat(" ", max(n, 0)) }
-
-// printableASCII reports whether s holds printable ASCII only.
-func printableASCII(s string) bool {
-	for i := range len(s) {
-		if s[i] < ' ' || s[i] > '~' {
-			return false
-		}
-	}
-	return true
+// changeVerbs are the verbs a subject starts with that its change stands for.
+var changeVerbs = [...][]string{
+	changeAdd: {"Add "}, changeDelete: {"Delete ", "Remove "}, changeUpdate: {"Update "},
 }
 
-// logRow returns a commit's row but its number, and its badge, from the
-// commit's line without its 0x1e and whether its files' statuses add,
-// delete or change others (see the top of the file); now is Unix seconds.
-func logRow(line string, adds, deletes, others bool, now int64) (row, badge string) {
-	var verbs []string
+// changeFlags gathers the statuses of a commit's files, from git log
+// --name-status's lines: a status letter, a tab and a path each.
+type changeFlags struct{ adds, deletes, others bool }
+
+func (c *changeFlags) add(line string) {
 	switch {
-	case adds && !deletes && !others:
-		badge, verbs = addBadge, []string{"Add "}
-	case deletes && !adds && !others:
-		badge, verbs = deleteBadge, []string{"Delete ", "Remove "}
-	case adds || deletes || others:
-		badge, verbs = updateBadge, []string{"Update "}
-	default:
-		badge = noBadge
+	case strings.HasPrefix(line, "A\t"):
+		c.adds = true
+	case strings.HasPrefix(line, "D\t"):
+		c.deletes = true
+	case line != "" && line[0] >= 'A' && line[0] <= 'Z':
+		c.others = true
 	}
-	f := strings.Split(line, "\x1f")
-	if len(f) != 6 {
-		return line, badge
-	}
-	by, hash, oneline := f[0], f[1], f[3]
-	var full, s string
-	if len(oneline) > len(hash)+1 {
-		full = oneline[len(hash)+1:]
-	}
-	if len(f[2]) >= 2 {
-		s = f[2][1 : len(f[2])-1]
-	}
-	t := full
-	for _, v := range verbs {
-		if rest, ok := strings.CutPrefix(full, v); ok {
-			t = rest
-			break
-		}
-	}
-	room := 0
-	if at, err := strconv.ParseInt(f[4], 10, 64); err == nil && at <= now && now-at < 3600 {
-		room = 14 - utf8.RuneCountInString(f[5])
-		by = by[:max(len(by)-14, 0)] + f[5]
-	}
-	if t != full || room != 0 {
-		room += utf8.RuneCountInString(s)
-		switch {
-		case strings.HasPrefix(s, full):
-			s = t + pad(room-utf8.RuneCountInString(t))
-		case printableASCII(full) && room > 2:
-			if len(t) > room {
-				s = t[:room-2] + ".."
-			} else {
-				s = t + pad(room-len(t))
-			}
-		default:
-			s += pad(room - utf8.RuneCountInString(s))
-		}
-	}
-	return by + "\x1f" + hash + "\x1f " + s + " \x1f" + oneline, badge
 }
 
-// logRows reads the output of git log (logArgs) on r and writes a row per
-// commit on w, numbered from 1 and right-aligned to width digits; now is Unix
-// seconds.
-func logRows(r io.Reader, w io.Writer, width int, now int64) error {
-	in, out := bufio.NewReader(r), bufio.NewWriter(w)
-	var line string
-	var adds, deletes, others bool
-	n := 0
-	put := func() error {
-		if line == "" {
-			return nil
-		}
-		row, badge := logRow(line, adds, deletes, others, now)
-		n++
-		_, err := fmt.Fprintf(out, "%*d\x1f%s\x1f%s\n", width, n, row, badge)
-		return err
+// change is the commit's change: + if it only adds files, - if it only
+// deletes some, ~ otherwise, none for no file.
+func (c changeFlags) change() byte {
+	switch {
+	case c.adds && !c.deletes && !c.others:
+		return changeAdd
+	case c.deletes && !c.adds && !c.others:
+		return changeDelete
+	case c.adds || c.deletes || c.others:
+		return changeUpdate
 	}
-	for {
-		s, err := in.ReadString('\n')
-		if err != nil && !errors.Is(err, io.EOF) {
-			return err
-		}
-		s = strings.TrimSuffix(s, "\n")
-		switch {
-		case strings.HasPrefix(s, "\x1e"):
-			if perr := put(); perr != nil {
-				return perr
-			}
-			line, adds, deletes, others = s[1:], false, false, false
-		case strings.HasPrefix(s, "A\t"):
-			adds = true
-		case strings.HasPrefix(s, "D\t"):
-			deletes = true
-		case s != "" && s[0] >= 'A' && s[0] <= 'Z':
-			others = true
-		}
-		if err != nil {
-			break
-		}
-	}
-	if err := put(); err != nil {
-		return err
-	}
-	return out.Flush()
+	return changeNone
 }
 
-// writeLogRows writes the log picker's rows for a terminal cols wide, as git
-// log prints the commits, from the current directory.
-func writeLogRows(w io.Writer, cols int) error {
-	// No commit to count leaves the numbers no width, and git log fails.
-	width := 0
-	if count, err := exec.Command("git", "rev-list", "--count", "HEAD").Output(); err == nil {
-		width = len(strings.TrimSpace(string(count)))
+// factsFormat is git log's format for a commit's facts: a 0x1e, then its
+// hash, abbreviated hash, author, author time and subject, NUL-separated (no
+// name or subject holds a NUL). With --name-status, its files' statuses
+// follow its line.
+const factsFormat = "%x1e%H%x00%h%x00%an%x00%at%x00%s"
+
+// changeArgs have git log diff each commit against its first parent for its
+// files' statuses, renames as a deletion and an addition, from the repo root
+// whatever diff.relative says, as git log --name-status's lines.
+var changeArgs = []string{"--no-renames", "--no-relative", "--diff-merges=first-parent", "--name-status"}
+
+// parseFacts reads a commit's facts from its line in factsFormat, the 0x1e
+// gone; a control character in the author or subject becomes a space.
+func parseFacts(line string) (commitFacts, bool) {
+	f := strings.SplitN(line, "\x00", 5)
+	if len(f) != 5 || !strings.HasPrefix(f[0], f[1]) {
+		return commitFacts{}, false
 	}
-	cmd := exec.Command("git", logArgs(cols-7-width)...)
+	at, err := strconv.ParseInt(f[3], 10, 64)
+	if err != nil {
+		return commitFacts{}, false
+	}
+	return commitFacts{hash: f[0], abbrev: len(f[1]), author: printable(f[2]), at: at, subject: printable(f[4])}, true
+}
+
+// gitLines runs git with args, input on its stdin (none if nil), and calls
+// line with each line of its output as it comes. git buffers its output
+// (GIT_FLUSH=0) rather than flush it at each commit, as it does into a pipe.
+func gitLines(input []byte, line func(string) error, args ...string) error {
+	cmd := exec.Command("git", args...)
+	cmd.Env = append(os.Environ(), "GIT_FLUSH=0")
 	cmd.Stderr = os.Stderr
-	stdout, err := cmd.StdoutPipe()
+	if input != nil {
+		cmd.Stdin = strings.NewReader(string(input))
+	}
+	out, err := cmd.StdoutPipe()
 	if err != nil {
 		return err
 	}
 	if err := cmd.Start(); err != nil {
 		return err
 	}
-	if err := logRows(stdout, w, width, time.Now().Unix()); err != nil {
+	r := bufio.NewReaderSize(out, 1<<16)
+	var lerr error
+	for {
+		s, err := r.ReadString('\n')
+		if s != "" {
+			if lerr = line(strings.TrimSuffix(s, "\n")); lerr != nil {
+				break
+			}
+		}
+		if err != nil {
+			if !errors.Is(err, io.EOF) {
+				lerr = err
+			}
+			break
+		}
+	}
+	if lerr != nil {
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
-		return err
+		return lerr
 	}
 	if err := cmd.Wait(); err != nil {
-		return fmt.Errorf("git log: %w", err)
+		return fmt.Errorf("git %s: %w", args[0], err)
 	}
 	return nil
+}
+
+// logCommits runs git log with args, whose format is factsFormat, and calls
+// commit with each commit's facts: its change too, from the statuses after
+// its line, with changes (args then include changeArgs).
+func logCommits(input []byte, changes bool, commit func(commitFacts) error, args ...string) error {
+	var cur commitFacts
+	var flags changeFlags
+	have := false
+	done := func() error {
+		if !have {
+			return nil
+		}
+		if changes {
+			cur.change = flags.change()
+		}
+		have = false
+		return commit(cur)
+	}
+	err := gitLines(input, func(s string) error {
+		rest, ok := strings.CutPrefix(s, "\x1e")
+		if !ok {
+			if changes {
+				flags.add(s)
+			}
+			return nil
+		}
+		if err := done(); err != nil {
+			return err
+		}
+		if cur, ok = parseFacts(rest); !ok {
+			return fmt.Errorf("git log: unreadable line %q", s)
+		}
+		have, flags = true, changeFlags{}
+		return nil
+	}, append([]string{"log", "--no-color", "--no-show-signature"}, args...)...)
+	if err != nil {
+		return err
+	}
+	return done()
+}
+
+// changesOf returns the facts, changes included, of the commits with the
+// given hashes, by one git log that diffs each against its first parent.
+func changesOf(hashes []string) (map[string]commitFacts, error) {
+	got := make(map[string]commitFacts, len(hashes))
+	args := append([]string{"--no-walk=unsorted", "--stdin", "--format=" + factsFormat}, changeArgs...)
+	err := logCommits([]byte(strings.Join(hashes, "\n")+"\n"), true, func(f commitFacts) error {
+		got[f.hash] = f
+		return nil
+	}, args...)
+	return got, err
+}
+
+// logPage is how many of the newest commits log-rows lists: more than a
+// screen, and about a day of nixpkgs (about 6,000 commits a week).
+var logPage = 300
+
+// digits is how many digits n has.
+func digits(n int) int { return len(strconv.Itoa(n)) }
+
+// appendDate appends when a commit was authored, at now: how long ago under
+// an hour, as git words it (savedAt), else the local date and time.
+func appendDate(b []byte, at, now int64) []byte {
+	switch a := now - at; {
+	case a == 1:
+		return append(b, "1 second ago"...)
+	case a >= 0 && a < 90:
+		return append(strconv.AppendInt(b, a, 10), " seconds ago"...)
+	case a >= 0 && a < 3600:
+		return append(strconv.AppendInt(b, (a+30)/60, 10), " minutes ago"...)
+	}
+	return time.Unix(at, 0).AppendFormat(b, "06-01-02 15:04")
+}
+
+// shownSubject is f's subject without the verb its change stands for.
+func shownSubject(f commitFacts) string {
+	if int(f.change) < len(changeVerbs) {
+		for _, v := range changeVerbs[f.change] {
+			if rest, ok := strings.CutPrefix(f.subject, v); ok {
+				return rest
+			}
+		}
+	}
+	return f.subject
+}
+
+// appendRow appends a commit's row to b (see the top of the file): number n
+// of a list whose numbers are width digits wide, for a terminal cols wide,
+// at now.
+func appendRow(b []byte, f commitFacts, n, width, cols int, now int64) []byte {
+	for i := digits(n); i < width; i++ {
+		b = append(b, ' ')
+	}
+	b = strconv.AppendInt(b, int64(n), 10)
+	b = append(b, " \x1f"...)
+	b = append(b, changeBadges[min(f.change, changeUpdate)]...)
+	b = append(b, '\x1f')
+	short := f.hash
+	if f.abbrev > 0 && f.abbrev < len(short) {
+		short = short[:f.abbrev]
+	}
+	b = append(b, short...)
+	b = append(b, "\x1f "...)
+	var d [32]byte
+	date := appendDate(d[:0], f.at, now)
+	room := cols - 8 - width - len(short) - textWidth(f.author) - 2 - len(date)
+	b = appendFit(b, shownSubject(f), room)
+	b = append(b, " \x1f"...)
+	b = append(b, f.author...)
+	b = append(b, ", "...)
+	return append(b, date...)
+}
+
+// writeRows writes the commits' rows, a line each, numbered from 1.
+func writeRows(w io.Writer, facts []commitFacts, width, cols int, now int64) error {
+	bw := bufio.NewWriterSize(w, 1<<16)
+	var b []byte
+	for i, f := range facts {
+		b = append(appendRow(b[:0], f, i+1, width, cols, now), '\n')
+		if _, err := bw.Write(b); err != nil {
+			return err
+		}
+	}
+	return bw.Flush()
+}
+
+// writeLogPage writes the rows of the newest logPage commits, as git log
+// lists them, and reports whether the cache lacks some of HEAD's history.
+// Of more commits than that, the numbers are as wide as the history's count
+// at the last whole listing.
+func writeLogPage(w io.Writer, c *logCache, cols int, now int64) (bool, error) {
+	var page []commitFacts
+	err := logCommits(nil, false, func(f commitFacts) error {
+		page = append(page, f)
+		return nil
+	}, "-n", strconv.Itoa(logPage+1), "--format="+factsFormat)
+	if err != nil {
+		return false, err
+	}
+	width := digits(len(page))
+	if len(page) > logPage {
+		page = page[:logPage]
+		width = max(digits(logPage+1), digits(c.count()))
+	}
+	var lack []string
+	for i := range page {
+		if f, ok := c.lookup(page[i].hash); ok && f.change != changeUnknown {
+			page[i].change = f.change
+		} else {
+			lack = append(lack, page[i].hash)
+		}
+	}
+	if len(lack) > 0 {
+		got, err := changesOf(lack)
+		if err != nil {
+			return false, err
+		}
+		var learnt []commitFacts
+		for i := range page {
+			if f, ok := got[page[i].hash]; ok && page[i].change == changeUnknown {
+				page[i].change = f.change
+				learnt = append(learnt, page[i])
+			}
+		}
+		c.remember(learnt)
+	}
+	if err := writeRows(w, page, width, cols, now); err != nil {
+		return false, err
+	}
+	return c != nil && len(page) > 0 && !c.filled(page[0].hash), nil
+}
+
+// allFetchMax is the most commits log-rows --all asks git log for by name
+// (--no-walk) when the cache lacks them; lacking more, it has git log walk
+// the whole history.
+var allFetchMax = 20000
+
+// writeLogAll writes the rows of HEAD's whole history, as git log lists it,
+// and keeps its count in the cache. A commit past the page whose change the
+// cache lacks shows none, until log-fill has diffed it.
+func writeLogAll(w io.Writer, c *logCache, cols int, now int64) error {
+	var order []string
+	if err := gitLines(nil, func(s string) error {
+		order = append(order, s)
+		return nil
+	}, "rev-list", "HEAD"); err != nil {
+		return err
+	}
+	facts := make([]commitFacts, len(order))
+	var lack []int
+	for i, h := range order {
+		if f, ok := c.lookup(h); ok {
+			facts[i] = f
+		} else {
+			lack = append(lack, i)
+		}
+	}
+	switch {
+	case len(lack) > allFetchMax:
+		facts = facts[:0]
+		err := logCommits(nil, false, func(f commitFacts) error {
+			if g, ok := c.lookup(f.hash); ok {
+				f.change = g.change
+			}
+			facts = append(facts, f)
+			return nil
+		}, "--format="+factsFormat)
+		if err != nil {
+			return err
+		}
+	case len(lack) > 0:
+		hashes := make([]string, len(lack))
+		for j, i := range lack {
+			hashes[j] = order[i]
+		}
+		got := make(map[string]commitFacts, len(hashes))
+		err := logCommits([]byte(strings.Join(hashes, "\n")+"\n"), false, func(f commitFacts) error {
+			got[f.hash] = f
+			return nil
+		}, "--no-walk=unsorted", "--stdin", "--format="+factsFormat)
+		if err != nil {
+			return err
+		}
+		for _, i := range lack {
+			facts[i] = got[order[i]]
+			if facts[i].hash == "" {
+				facts[i] = commitFacts{hash: order[i], abbrev: 12}
+			}
+		}
+	}
+	// The page's rows keep their changes as the picker swaps this list in:
+	// those the cache lacks (it can't keep them, or log-fill hasn't reached
+	// them) are diffed here, as log-rows diffed them.
+	var lackChange []string
+	for _, f := range facts[:min(logPage, len(facts))] {
+		if f.change == changeUnknown {
+			lackChange = append(lackChange, f.hash)
+		}
+	}
+	if len(lackChange) > 0 {
+		got, err := changesOf(lackChange)
+		if err != nil {
+			return err
+		}
+		var learnt []commitFacts
+		for i := range facts[:min(logPage, len(facts))] {
+			if f, ok := got[facts[i].hash]; ok && facts[i].change == changeUnknown {
+				facts[i].change = f.change
+				learnt = append(learnt, facts[i])
+			}
+		}
+		c.remember(learnt)
+	}
+	if len(order) > 0 {
+		c.setCount(order[0], len(order))
+	}
+	return writeRows(w, facts, digits(len(facts)), cols, now)
 }
 
 // writePathRows writes the diff pickers' rows of the list of kind for a
@@ -359,19 +593,38 @@ func writePathRows(w io.Writer, kind string, cols int) error {
 	return err
 }
 
-// runRows dispatches log-rows, which writes the log picker's rows, and
-// path-rows, which writes the diff pickers' rows of a kind's list.
+// runRows dispatches log-rows, which writes the log picker's rows (of the
+// whole history with --all), and path-rows, which writes the diff pickers'
+// rows of a kind's list.
 func runRows(cmd string, args []string, w io.Writer) error {
 	switch cmd {
 	case "log-rows":
+		all := len(args) > 0 && args[0] == "--all"
+		if all {
+			args = args[1:]
+		}
 		if len(args) != 1 {
-			return errors.New("usage: git-hunk-pick log-rows COLUMNS")
+			return errors.New("usage: git-hunk-pick log-rows [--all] COLUMNS")
 		}
 		cols, err := strconv.Atoi(args[0])
 		if err != nil {
 			return fmt.Errorf("log-rows: COLUMNS: %w", err)
 		}
-		return writeLogRows(w, cols)
+		c := openLogCache()
+		now := time.Now().Unix()
+		if all {
+			return writeLogAll(w, c, cols, now)
+		}
+		fill, err := writeLogPage(w, c, cols, now)
+		if err != nil || !fill {
+			return err
+		}
+		// fzf draws once the page's rows end (--sync): end them first.
+		if f, ok := w.(*os.File); ok {
+			_ = f.Close()
+		}
+		startFill()
+		return nil
 	case "path-rows":
 		if len(args) != 2 {
 			return errors.New("usage: git-hunk-pick path-rows KIND COLUMNS  (from the repo root)")
