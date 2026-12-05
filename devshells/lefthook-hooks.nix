@@ -1,7 +1,7 @@
 # The lefthook hooks this repository enables. The dev shell installs them as
-# its git hooks (lefthook.nix); claude's PATH carries the format hooks' tools,
-# for claude-format, which runs this repository's formatters after each edit
-# (wrappers/claude.nix).
+# its git hooks (lefthook.nix). claude-format, which runs a repository's
+# formatters after each edit, finds their tools on claude's PATH through the
+# claude flake's own hooks, the same set as these: keep the two alike.
 {
   format-go.enable = true;
   lint-go.enable = true;
