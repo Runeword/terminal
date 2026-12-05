@@ -2,7 +2,6 @@
   pkgs,
   files,
   permeance,
-  claude,
 }:
 
 let
@@ -91,9 +90,9 @@ pkgs.symlinkJoin (finalAttrs: {
           replacements = { inherit zsh; };
         };
         claude = {
-          description = "Each claude chord hands claude-launch, by full path, the profile, claude's arguments as typed and what this shell set (a credential first, extra hosts, CLAUDE_SANDBOX=0, a live tree), the pickers add their plugins on top of the defaults or alone, a window claude-launch fails in stays open, detached or not, while one it ran in closes, the claude wrapper's shell-lsp skips what .shellcheckrc disables, and the reviews, the openshell chords, the session tools and ca launch what was asked";
+          description = "Each claude chord hands nix run of the claude flake, by nix's full path, the profile, claude's arguments as typed and what this shell set (a credential first, extra hosts, CLAUDE_SANDBOX=0, a live tree), the pickers add their plugins on top of the defaults or alone and run the flake's programs by store path, a window whose launch fails stays open, detached or not, while one it ran in closes, and the reviews, the openshell chords, the session tools and ca launch what was asked";
           replacements = {
-            inherit zsh leaderAliases claude;
+            inherit zsh leaderAliases;
             inherit (pkgs) jq tmux;
           };
         };
