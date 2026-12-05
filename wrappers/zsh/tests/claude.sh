@@ -3,42 +3,69 @@
 # in ../default.nix before the check runs this file.
 # SC2016 is off: the single-quoted code is for the zsh under test to expand.
 #
-# claude.bash: what each chord hands claude-launch (the claude package's
-# launch, which prepares the profile and confines claude, and tests that
-# itself), the window it opens, which stays open when claude-launch refuses,
-# the reviews, the session tools, and ca.
+# claude.bash: what each chord hands `nix run` of the claude flake (whose
+# claude-launch prepares the profile and confines claude, and is tested in
+# the claude repo), the window it opens, which stays open when the launch
+# fails, the reviews, the session tools, which run the flake's programs by
+# store path, and ca.
 
 # leader-aliases separates a row's fields with a no-break space.
 sep=$(printf '\302\240')
-launch=@claude@/bin/claude-launch
+# What a launch starts with: the stand-in nix below, by full path.
+launch="$HOME/stub/bin/nix run github:Runeword/claude --"
 
-# A stand-in claude-launch, first on PATH where a test runs a launch: it
-# saves the argv and environment it was handed to $HOME/stub/out, and fails
-# with its refusal when an argument says fail.
-mkdir -p "$HOME/stub/bin"
-cat >"$HOME/stub/bin/claude-launch" <<'EOF'
+# A stand-in nix, first on PATH where a test runs a launch or a picker.
+# `nix run FLAKE -- ARGS` is the launch: it saves its argv and environment
+# to $HOME/stub/out, which claude-launch would get, and fails with a
+# refusal when an argument says fail. `nix build --no-link
+# --print-out-paths FLAKE#PACKAGE` logs its arguments to $HOME/stub/built
+# and prints $STUB_PACKAGE, a directory whose bin/ holds the stand-ins a
+# test needs ($HOME/stub/package unless it says otherwise).
+mkdir -p "$HOME/stub/bin" "$HOME/stub/package/bin"
+cat >"$HOME/stub/bin/nix" <<'EOF'
 #!/bin/sh
-mkdir -p "$HOME/stub/out"
-printf '%s\n' "$@" >"$HOME/stub/out/argv"
-env >"$HOME/stub/out/env"
-for a; do
-  if [ "$a" = fail ]; then
-    echo "claude: refused" >&2
-    exit 3
-  fi
-done
+case $1 in
+  run)
+    mkdir -p "$HOME/stub/out"
+    printf '%s\n' "$@" >"$HOME/stub/out/argv"
+    env >"$HOME/stub/out/env"
+    for a; do
+      if [ "$a" = fail ]; then
+        echo "claude: refused" >&2
+        exit 3
+      fi
+    done
+    ;;
+  build)
+    echo "$*" >>"$HOME/stub/built"
+    echo "${STUB_PACKAGE:-$HOME/stub/package}"
+    ;;
+  *) exit 1 ;;
+esac
 EOF
-chmod +x "$HOME/stub/bin/claude-launch"
+# The flake's claude-plugins: two default plugins, and two MCP ones.
+cat >"$HOME/stub/package/bin/claude-plugins" <<'EOF'
+#!/bin/sh
+case $1 in
+  --default) printf 'nix-lsp\nmemory-gate\n' ;;
+  --mcp) printf 'figma-mcp\ngoogle-workspace-mcp\n' ;;
+  *) printf 'nix-lsp\nmemory-gate\nnix-mcp\nfigma-mcp\ngoogle-workspace-mcp\n' ;;
+esac
+EOF
+chmod +x "$HOME/stub/bin/nix" "$HOME/stub/package/bin/claude-plugins"
 # launched SCRIPT [NAME=VALUE...]: runs SCRIPT in zsh, outside tmux, so a
-# launch is eval'd here, with the stand-in claude-launch and the claude
-# package's claude-plugins on PATH.
+# launch is eval'd here, with the stand-in nix on PATH.
 launched() {
   local script=$1
   shift
-  rm -rf "$HOME/stub/out"
-  env -u TMUX PATH="$HOME/stub/bin:@claude@/bin:$PATH" "$@" @zsh@/bin/zsh -f -c "$script"
+  rm -rf "$HOME/stub/out" "$HOME/stub/built"
+  env -u TMUX PATH="$HOME/stub/bin:$PATH" "$@" @zsh@/bin/zsh -f -c "$script"
 }
-# handed NAME=VALUE...: the stand-in claude-launch's environment had each.
+# built PACKAGE: the stand-in nix built PACKAGE of the claude flake.
+built() {
+  grep -qxF -- "build --no-link --print-out-paths github:Runeword/claude#$1" "$HOME/stub/built"
+}
+# handed NAME=VALUE...: the launch's environment had each.
 handed() {
   local kv
   for kv; do
@@ -46,25 +73,30 @@ handed() {
   done
 }
 
-# A plain launch (leader c) hands claude-launch the profile, ~/.claude-<n>,
-# and claude's arguments as typed, and no plugin list, so claude-launch
-# loads its default ones; the command names claude-launch by full path, as
-# a tmux pane, which has the tmux server's PATH, needs it.
+# A plain launch (leader c) is nix run of the claude flake, GitHub's,
+# handed the profile, ~/.claude-<n>, and claude's arguments as typed after
+# --, and no plugin list, so claude-launch loads its default ones; the
+# command names nix by full path, as a tmux pane, which has the tmux
+# server's PATH, needs it. CLAUDE_FLAKE names another flake.
 plain='. @zsh@/.config/shell/functions/claude.bash
   __claude_run() { printf "%s\n" "$__CLAUDE_CMD"; }
   __claude 2 --resume "a b"'
-if [ "$(PATH=@claude@/bin:$PATH @zsh@/bin/zsh -f -c "$plain")" = "CLAUDE_CONFIG_DIR=\$HOME/.claude-2 $launch --resume a\\ b " ]; then
-  ok "a plain launch hands claude-launch, by full path, the profile and claude's arguments as typed, and leaves the plugins to its defaults"
+if [ "$(PATH=$HOME/stub/bin:$PATH @zsh@/bin/zsh -f -c "$plain")" = "CLAUDE_CONFIG_DIR=\$HOME/.claude-2 $launch --resume a\\ b " ]; then
+  ok "a plain launch hands nix run of GitHub's claude flake, by full path, the profile and claude's arguments as typed, and leaves the plugins to its defaults"
 else
-  fail "a plain launch hands claude-launch: $(PATH=@claude@/bin:$PATH @zsh@/bin/zsh -f -c "$plain")"
+  fail "a plain launch hands nix run: $(PATH=$HOME/stub/bin:$PATH @zsh@/bin/zsh -f -c "$plain")"
 fi
+case "$(CLAUDE_FLAKE=/src/claude PATH=$HOME/stub/bin:$PATH @zsh@/bin/zsh -f -c "$plain")" in
+  "CLAUDE_CONFIG_DIR=\$HOME/.claude-2 $HOME/stub/bin/nix run /src/claude -- --resume a\\ b ") ok "CLAUDE_FLAKE names the flake a launch runs" ;;
+  *) fail "a launch does not run the flake CLAUDE_FLAKE names" ;;
+esac
 missing='. @zsh@/.config/shell/functions/claude.bash
   __claude_run() { echo ran; }
   __claude'
 case "$(@zsh@/bin/zsh -f -c "$missing" 2>&1)" in
-  *ran*) fail "a launch ran without claude-launch on PATH" ;;
-  *"claude-launch not found on PATH"*) ok "without claude-launch on PATH, a launch says so and runs nothing" ;;
-  *) fail "without claude-launch on PATH, a launch does not say why it runs nothing" ;;
+  *ran*) fail "a launch ran without nix on PATH" ;;
+  *"nix not found on PATH"*) ok "without nix on PATH, a launch says so and runs nothing" ;;
+  *) fail "without nix on PATH, a launch does not say why it runs nothing" ;;
 esac
 
 # A launch runs in a pane, whose environment is the tmux server's, not this
@@ -84,29 +116,18 @@ else
   fail "a launch does not carry what this shell set to claude-launch: $(cat "$HOME/stub/cmd")"
 fi
 
-# bash-language-server runs shellcheck on stdin from the project root,
-# where it never finds .config/shell/.shellcheckrc, so the claude
-# wrapper's shell-lsp plugin passes the checks that file disables itself.
-disabled=$(sed -n 's/^disable=//p' @zsh@/.config/shell/.shellcheckrc | sort | paste -sd, -)
-excluded=$(@jq@/bin/jq -r '.shell.env.SHELLCHECK_OPTS // "" | ltrimstr("--exclude=") | split(",") | sort | join(",")' @claude@/.claude/plugins/shell-lsp/.lsp.json)
-if [ -n "$disabled" ] && [ "$excluded" = "$disabled" ]; then
-  ok "the claude wrapper's shell-lsp skips the checks .shellcheckrc disables: $excluded"
-else
-  fail "the claude wrapper's shell-lsp skips '$excluded', .shellcheckrc disables '$disabled'"
-fi
-
 # The connection picker (leader cc) launches a plain session plus what
 # was picked: a credential as its opt-in, an MCP plugin on top of the
-# default ones, which claude-plugins names. A stand-in fzf picks jira,
-# figma-mcp and google-workspace-mcp.
+# default ones, which the flake's claude-plugins names. A stand-in fzf
+# picks jira, figma-mcp and google-workspace-mcp.
 connect='. @zsh@/.config/shell/functions/claude.bash
   fzf() { printf "jira\nfigma-mcp\ngoogle-workspace-mcp\n"; }
   __claude_connect'
 launched "$connect"
 if handed CLAUDE_SANDBOX_ALLOW_JIRA=1 \
-  "CLAUDE_PLUGINS=$(@claude@/bin/claude-plugins --default | tr '\n' ' ')figma-mcp google-workspace-mcp" &&
-  ! grep -q '^CLAUDE_SANDBOX_ALLOW_GH=1' "$HOME/stub/out/env"; then
-  ok "the connection picker launches jira, figma-mcp and google-workspace-mcp on top of the default plugins"
+  "CLAUDE_PLUGINS=nix-lsp memory-gate figma-mcp google-workspace-mcp" &&
+  ! grep -q '^CLAUDE_SANDBOX_ALLOW_GH=1' "$HOME/stub/out/env" && built default; then
+  ok "the connection picker launches jira, figma-mcp and google-workspace-mcp on top of the default plugins the flake's claude-plugins names"
 else
   fail "the connection picker does not launch what was picked: $(grep '^CLAUDE_' "$HOME/stub/out/env" | tr '\n' ' ')"
 fi
@@ -144,11 +165,11 @@ else
   fail "the microVM connection picker does not launch gh, jira and firebase in claude-vm"
 fi
 
-# A window claude-launch fails in stays open until a key is pressed, so its
-# refusal can be read; one it ran in closes as any other. The window sets
-# that on its own pane before claude-launch runs, so a detached window, as
-# the restore makes, gets it too, and this shell's own pane stays as it is.
-# A real tmux server, and the stand-in claude-launch, which fails when
+# A window whose launch fails stays open until a key is pressed, so its
+# refusal can be read; one a launch ran in closes as any other. The window
+# sets that on its own pane before the launch runs, so a detached window,
+# as the restore makes, gets it too, and this shell's own pane stays as it
+# is. A real tmux server, and the stand-in nix, whose launch fails when
 # asked to.
 export TMUX_TMPDIR=$TMPDIR/tmux
 mkdir -p "$TMUX_TMPDIR"
@@ -163,9 +184,9 @@ sleep 1
 panes=$(@tmux@/bin/tmux -L claude list-panes -a -F '#{pane_dead}:#{pane_dead_status}:#{remain-on-exit}' | sort | tr '\n' ' ')
 @tmux@/bin/tmux -L claude kill-server
 if [ "$panes" = "0::off 1:3:failed-key 1:3:failed-key " ]; then
-  ok "a window claude-launch fails in stays open for its refusal, detached or not, and one it ran in closes"
+  ok "a window whose launch fails stays open for its refusal, detached or not, and one a launch ran in closes"
 else
-  fail "the windows claude-launch ran in are '$panes': $(cat "$TMPDIR/windows.err")"
+  fail "the windows the launches ran in are '$panes': $(cat "$TMPDIR/windows.err")"
 fi
 
 # The review paid by the API credits (__claude_review) runs claude in
@@ -178,7 +199,7 @@ review='. @zsh@/.config/shell/functions/claude.bash
   pass() { echo sk-test; }
   __claude_run() { printf "%s|%s|%s\n" "$TMUX" "$ANTHROPIC_API_KEY" "$__CLAUDE_CMD"; }
   __claude_review'
-case "$(TMUX=x CLAUDE_SANDBOX=0 PATH=@claude@/bin:@jq@/bin:$PATH @zsh@/bin/zsh -f -c "$review")" in
+case "$(TMUX=x CLAUDE_SANDBOX=0 PATH=$HOME/stub/bin:@jq@/bin:$PATH @zsh@/bin/zsh -f -c "$review")" in
   "|sk-test|"*" -p --bare --tools Read --setting-sources user --strict-mcp-config --add-dir "*)
     ok "the review runs claude in this pane, with its key in the environment and Read as its only tool"
     ;;
@@ -195,7 +216,7 @@ vmreview='. @zsh@/.config/shell/functions/claude.bash
   __claude_run() { printf "%s|%s|%s|%s|%s|%s|%s\n" "$TMUX" "$CLAUDE_VM_CREDENTIAL_PASS" "${PERMEANCE_ROOT-unset}" "${CLAUDE_SOURCES_ROOT-unset}" "$PERMEANCE_TREE" "$PWD" "$__CLAUDE_CMD"; }
   export PERMEANCE_ROOT=/live CLAUDE_SOURCES_ROOT=/live-claude
   __claude_vm_review low src/'
-case "$(TMUX=x XDG_CACHE_HOME=$HOME/cache PATH=@claude@/bin:@jq@/bin:$PATH @zsh@/bin/zsh -f -c "$vmreview")" in
+case "$(TMUX=x XDG_CACHE_HOME=$HOME/cache PATH=$HOME/stub/bin:@jq@/bin:$PATH @zsh@/bin/zsh -f -c "$vmreview")" in
   "|claude/anthropic-api-key|unset|unset|/nix/store/"*"|$HOME/cache/claude-review."*"|CLAUDE_CONFIG_DIR=\$HOME/.claude-vm-1 CLAUDE_LAUNCH_VM=1 $launch -p --allowedTools Bash --no-session-persistence --max-budget-usd 5 /code-review\ low\ src/ ")
     ok "the microVM review runs /code-review with Bash on a clone, in this pane, with the Console key's entry and without the live tree"
     ;;
@@ -261,9 +282,11 @@ else
 fi
 
 # The session eraser (leader cx) hands every marked session to one
-# `claude-sessions rm -ask`, which asks about them all at once. A
-# stand-in fzf, given --multi, marks every row and presses enter: it
-# runs the become() bound to enter on their ids.
+# `claude-sessions rm -ask`, the claude flake's, by store path, which asks
+# about them all at once. A stand-in fzf, given --multi, marks every row
+# and presses enter: it runs the become() bound to enter on their ids.
+# The stand-in claude-sessions is in the package the stand-in nix builds,
+# not on PATH.
 mkdir -p "$HOME/sessions/bin"
 printf '#!/bin/sh\nif [ "$1" = list ]; then printf "a\\tA\\nb\\tB\\n"; else echo "$*"; fi\n' \
   >"$HOME/sessions/bin/claude-sessions"
@@ -272,8 +295,9 @@ erase='. @zsh@/.config/shell/functions/claude.bash
   fzf() { for o; do case $o in --multi) m=1 ;; --bind=enter:become*) c=$o ;; esac; done
     [ "$m" ] || return 1; c=${c#*"become("}; c=${c%")"}; eval "${c/"{+1}"/$(cut -f1 | tr "\n" " ")}"; }
   __claude_sessions_rm'
-if [ "$(PATH=$HOME/sessions/bin:$PATH @zsh@/bin/zsh -f -c "$erase")" = "rm -ask a b" ]; then
-  ok "the session eraser hands claude-sessions rm every marked session at once"
+rm -f "$HOME/stub/built"
+if [ "$(STUB_PACKAGE=$HOME/sessions PATH=$HOME/stub/bin:$PATH @zsh@/bin/zsh -f -c "$erase")" = "rm -ask a b" ] && built claude-sessions; then
+  ok "the session eraser hands the claude flake's claude-sessions rm every marked session at once"
 else
   fail "the session eraser does not hand claude-sessions rm the marked sessions"
 fi
@@ -284,7 +308,7 @@ fork='. @zsh@/.config/shell/functions/claude.bash
   fzf() { echo a; }
   __claude_run() { printf "%s\n" "$__CLAUDE_CMD"; }
   __claude_sessions_fork'
-case "$(CLAUDE_SANDBOX=0 PATH=$HOME/sessions/bin:@claude@/bin:@jq@/bin:$PATH @zsh@/bin/zsh -f -c "$fork")" in
+case "$(CLAUDE_SANDBOX=0 STUB_PACKAGE=$HOME/sessions PATH=$HOME/stub/bin:@jq@/bin:$PATH @zsh@/bin/zsh -f -c "$fork")" in
   *"$launch --resume a --fork-session ") ok "the fork picker resumes the picked session as a fork" ;;
   *) fail "the fork picker does not fork the picked session" ;;
 esac
@@ -297,7 +321,8 @@ esac
 # started it, from its directory, in a window of the tmux session it
 # was in, which it makes again at the current window's size once it is
 # gone, then closes the gaps in the session numbers; with no backup to
-# restore it opens no picker. A stand-in claude-sessions lists two
+# restore it opens no picker. A stand-in claude-sessions, the claude
+# flake's, which its binds and preview name by store path, lists two
 # backups into the directory start is handed, and picked three
 # sessions for that directory: one with gh, jira, extra hosts and
 # figma-mcp in session work, a plain one in session gone, and one in
@@ -323,17 +348,18 @@ restore='. @zsh@/.config/shell/aliases.sh; . @zsh@/.config/shell/functions/cd.sh
   TMUX=x __claude_sessions_restore
   sd=$(<"$HOME/restore/dir") f=$(<"$HOME/restore/fzf")
   [[ $sd == "$HOME/restore/run/claude-restore."* && ! -e $sd ]] || echo "state dir $sd"
+  cs=$HOME/restore/bin/claude-sessions
   for k in enter right left esc; do
-    [[ $f == *"${k}:transform(claude-sessions restore key "?"$sd"?" $k {n} {+n})"* ]] || echo "no $k bind"
+    [[ $f == *"${k}:transform($cs restore key "?"$sd"?" $k {n} {+n})"* ]] || echo "no $k bind"
   done
-  [[ $f == *"load:transform(claude-sessions restore load "?"$sd"?")"* ]] || echo "no load bind"
-  [[ $f == *"claude-sessions restore show "?"$sd"?" {n}"* ]] || echo "no preview"
+  [[ $f == *"load:transform($cs restore load "?"$sd"?")"* ]] || echo "no load bind"
+  [[ $f == *"$cs restore show "?"$sd"?" {n}"* ]] || echo "no preview"
   echo "listed $(<"$HOME/restore/listed")"
   touch "$HOME/restore/none"; rm "$HOME/restore/fzf"
   TMUX=x __claude_sessions_restore 2>/dev/null
   [ -e "$HOME/restore/fzf" ] && echo "a picker with no backup"
   for d in $HOME/restore/run/claude-restore.*(N); do echo "left $d"; done'
-case "$(CLAUDE_SANDBOX=0 XDG_RUNTIME_DIR=$HOME/restore/run PATH=$HOME/restore/bin:@claude@/bin:@jq@/bin:$PATH @zsh@/bin/zsh -f -c "$restore" | tr '\n' '#')" in
+case "$(CLAUDE_SANDBOX=0 XDG_RUNTIME_DIR=$HOME/restore/run STUB_PACKAGE=$HOME/restore PATH=$HOME/stub/bin:@jq@/bin:$PATH @zsh@/bin/zsh -f -c "$restore" | tr '\n' '#')" in
   "backup#-d|-t|=work:|-c|$HOME/proj|CLAUDE_SANDBOX_ALLOW_GH=1 CLAUDE_SANDBOX_ALLOW_JIRA=1 CLAUDE_SANDBOX_NET_ALLOW=x.example CLAUDE_SANDBOX=0 CLAUDE_CONFIG_DIR=\$HOME/.claude-1 CLAUDE_PLUGINS=nix-lsp\\ figma-mcp "*" $launch --resume a |#claude: resumed A in $HOME/proj#new-session|-d|-s|gone|-x|120|-y|40|-c|$HOME/proj2|CLAUDE_SANDBOX=0 CLAUDE_CONFIG_DIR=\$HOME/.claude-1 CLAUDE_PLUGINS='' "*" $launch --resume b |#claude: resumed B in $HOME/proj2#-d|-c|$HOME/proj3|CLAUDE_SANDBOX=0 CLAUDE_CONFIG_DIR=\$HOME/.claude-1 CLAUDE_PLUGINS='' "*" $launch --resume c |#claude: resumed C in $HOME/proj3#renumber#listed new#old#")
     ok "the session backup's restore picks in one fzf run by claude-sessions restore on a state dir it removes, and resumes each picked session with its connections and plugins, in its directory and tmux session, which it makes again once it is gone, and opens no picker with no backup"
     ;;
@@ -346,13 +372,15 @@ esac
 # with no tools, nothing saved, only the user's settings and no
 # CLAUDE_CONFIG_DIR, so with the host's own profile, signed in with
 # pass's claude/oauth-token in its environment alone, which the shell
-# never gets; an empty question sends nothing. Stand-ins: a claude that
-# records what it got, pass, and a vared that types the question.
-mkdir -p "$HOME/ask/bin"
-printf '#!/bin/sh\necho "config=$CLAUDE_CONFIG_DIR token=$CLAUDE_CODE_OAUTH_TOKEN $*" > "$HOME/ask/args"\ncat > "$HOME/ask/stdin"\necho Use ss -tlnp.\n' >"$HOME/ask/bin/claude"
+# never gets; an empty question sends nothing. The claude is the claude
+# flake's. Stand-ins: a claude that records what it got, in the package
+# the stand-in nix builds, not on PATH, pass, and a vared that types the
+# question.
+mkdir -p "$HOME/ask/bin" "$HOME/ask/package/bin"
+printf '#!/bin/sh\necho "config=$CLAUDE_CONFIG_DIR token=$CLAUDE_CODE_OAUTH_TOKEN $*" > "$HOME/ask/args"\ncat > "$HOME/ask/stdin"\necho Use ss -tlnp.\n' >"$HOME/ask/package/bin/claude"
 printf '#!/bin/sh\n[ "$*" = "show claude/oauth-token" ] && echo sk-ant-oat01-fake\n' >"$HOME/ask/bin/pass"
-chmod +x "$HOME/ask/bin/claude" "$HOME/ask/bin/pass"
-ask='path=($HOME/ask/bin $path); export CLAUDE_CONFIG_DIR=$HOME/.claude-1
+chmod +x "$HOME/ask/package/bin/claude" "$HOME/ask/bin/pass"
+ask='path=($HOME/ask/bin $HOME/stub/bin $path); export CLAUDE_CONFIG_DIR=$HOME/.claude-1 STUB_PACKAGE=$HOME/ask/package
   . @zsh@/.config/shell/functions/claude.bash
   vared() { typeset -g "$argv[-1]=$typed"; }
   typed= __claude_ask
