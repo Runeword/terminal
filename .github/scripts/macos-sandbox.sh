@@ -4,13 +4,13 @@
 # sandbox-runtime (srt) applying Seatbelt to Bash commands, Seatbelt can't run
 # inside a Nix build, and there is no Mac at hand. So this drives srt itself,
 # with claude's settings.darwin.json (github:Runeword/claude's sources/.claude,
-# at the revision flake.lock pins) turned into srt settings the way Claude Code
-# applies them: Read deny rules become filesystem.denyRead, sandbox.network,
-# sandbox.filesystem and enableWeakerNetworkIsolation the same keys, and the
-# cwd plus the configstore claude-macos.bash passes with --add-dir
-# filesystem.allowWrite. claude-macos.bash itself, from the claude-sandbox
-# revision flake.lock pins, runs under Apple's /bin/bash 3.2 and BSD tools,
-# with stand-ins for pass and claude.
+# from its main branch, which the chords run) turned into srt settings the way
+# Claude Code applies them: Read deny rules become filesystem.denyRead,
+# sandbox.network, sandbox.filesystem and enableWeakerNetworkIsolation the same
+# keys, and the cwd plus the configstore claude-macos.bash passes with
+# --add-dir filesystem.allowWrite. claude-macos.bash itself, from the
+# claude-sandbox revision flake.lock pins, runs under Apple's /bin/bash 3.2
+# and BSD tools, with stand-ins for pass and claude.
 #
 # Everything happens under a throwaway $HOME, so nothing lands in a real one.
 # The tools come from the nixpkgs pinned in flake.lock (read with the runner's
@@ -31,8 +31,7 @@ sandbox_src=$(nix flake prefetch --json "$sandbox" | jq -r .storePath)
 # prefetch alone: nothing below needs it, least of all the commands run under
 # Seatbelt.
 unset GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0
-claude=$(jq -r '.nodes[.nodes.root.inputs.claude].locked | "github:\(.owner)/\(.repo)/\(.rev)"' "$repo/flake.lock")
-darwin="$(nix flake prefetch --json "$claude" | jq -r .storePath)/sources/.claude/settings.darwin.json"
+darwin="$(nix flake prefetch --json github:Runeword/claude | jq -r .storePath)/sources/.claude/settings.darwin.json"
 for p in sandbox-runtime ripgrep go; do
   PATH="$(nix build --no-link --print-out-paths "$nixpkgs#$p" | head -1)/bin:$PATH"
 done
