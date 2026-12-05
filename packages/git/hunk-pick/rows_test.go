@@ -154,88 +154,148 @@ func TestPathRows(t *testing.T) {
 	}
 }
 
-// TestLogRows turns git log's lines into rows: numbered, the change from the
-// files' statuses, the verb it stands for dropped, how long ago for a commit
-// of the last hour, the room either leaves given back to the subject.
-func TestLogRows(t *testing.T) {
-	const now = 1_761_400_000
-	ago := func(s int64) string { return strconv.FormatInt(now-s, 10) }
+// TestChangeFlags gives a commit's change from its files' statuses: + for
+// additions only, - for deletions only, ~ for anything else, none for no
+// file.
+func TestChangeFlags(t *testing.T) {
 	tests := []struct {
 		name  string
-		width int
-		log   string
-		want  []string
+		lines []string
+		want  byte
 	}{
-		{
-			"a commit of the last hour that deletes files, and an older one with none",
-			2,
-			"\x1ea, 26-10-25 21:42\x1fabc\x1f Delete f \x1fabc Delete f\x1f" + ago(120) + "\x1f2 minutes ago\n\nD\tf\nD\tg\n" +
-				"\x1eb, 70-01-01 00:00\x1fdef\x1f x \x1fdef x\x1f0\x1f56 years ago\n",
-			[]string{
-				" 1\x1fa, 2 minutes ago\x1fabc\x1f f" + pad(9) + "\x1fabc Delete f\x1f" + deleteBadge,
-				" 2\x1fb, 70-01-01 00:00\x1fdef\x1f x \x1fdef x\x1f" + noBadge,
-			},
-		},
-		{
-			"the verb each change stands for, and one it doesn't",
-			1,
-			"\x1en, 23-11-14 22:13\x1fh1\x1f Add x      \x1fh1 Add x\x1f1700000000\x1f2 years ago\n\nA\tx\n" +
-				"\x1en, 23-11-14 22:13\x1fh2\x1f Add y      \x1fh2 Add y\x1f1700000000\x1f2 years ago\n\nA\ty\nM\tz\n" +
-				"\x1en, 23-11-14 22:13\x1fh3\x1f Update z   \x1fh3 Update z\x1f1700000000\x1f2 years ago\n\nM\tz\n" +
-				"\x1en, 23-11-14 22:13\x1fh4\x1f Remove w   \x1fh4 Remove w\x1f1700000000\x1f2 years ago\n\nD\tw\n",
-			[]string{
-				"1\x1fn, 23-11-14 22:13\x1fh1\x1f x" + pad(10) + "\x1fh1 Add x\x1f" + addBadge,
-				"2\x1fn, 23-11-14 22:13\x1fh2\x1f Add y      \x1fh2 Add y\x1f" + updateBadge,
-				"3\x1fn, 23-11-14 22:13\x1fh3\x1f z" + pad(10) + "\x1fh3 Update z\x1f" + updateBadge,
-				"4\x1fn, 23-11-14 22:13\x1fh4\x1f w" + pad(10) + "\x1fh4 Remove w\x1f" + deleteBadge,
-			},
-		},
-		{
-			"subjects git cut short: ASCII cut again past the verb, the rest kept as cut",
-			0,
-			"\x1en, 23-11-14 22:13\x1fh1\x1f Update th.. \x1fh1 Update the long subject here\x1f1700000000\x1f2 years ago\n\nM\tc\n" +
-				"\x1en, 26-10-25 21:42\x1fh2\x1f Update café ü.. \x1fh2 Update café ünïcödé long\x1f" + ago(300) + "\x1f5 minutes ago\n\nM\tc\n",
-			[]string{
-				"1\x1fn, 23-11-14 22:13\x1fh1\x1f the long .. \x1fh1 Update the long subject here\x1f" + updateBadge,
-				"2\x1fn, 5 minutes ago\x1fh2\x1f Update café ü..  \x1fh2 Update café ünïcödé long\x1f" + updateBadge,
-			},
-		},
-		{
-			"a subject holding a 0x1f goes out as git printed it",
-			0,
-			"\x1en, 23-11-14 22:13\x1fh\x1f odd\x1fsub \x1fh odd\x1fsub\x1f1700000000\x1f2 years ago\n\nM\tc\n",
-			[]string{"1\x1fn, 23-11-14 22:13\x1fh\x1f odd\x1fsub \x1fh odd\x1fsub\x1f1700000000\x1f2 years ago\x1f" + updateBadge},
-		},
-		{"no commits", 0, "", nil},
+		{"additions", []string{"", "A\ta", "A\tb"}, changeAdd},
+		{"deletions", []string{"", "D\ta"}, changeDelete},
+		{"an addition and a deletion", []string{"A\ta", "D\tb"}, changeUpdate},
+		{"a change", []string{"M\ta"}, changeUpdate},
+		{"a type change among additions", []string{"A\ta", "T\tb"}, changeUpdate},
+		{"no file", []string{""}, changeNone},
+		{"no line", nil, changeNone},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			var b strings.Builder
-			if err := logRows(strings.NewReader(tt.log), &b, tt.width, now); err != nil {
-				t.Fatal(err)
+			var c changeFlags
+			for _, l := range tt.lines {
+				c.add(l)
 			}
-			got := strings.Split(strings.TrimSuffix(b.String(), "\n"), "\n")
-			if b.Len() == 0 {
-				got = nil
-			}
-			if strings.Join(got, "\n") != strings.Join(tt.want, "\n") {
-				t.Errorf("logRows =\n%q\nwant\n%q", got, tt.want)
+			if got := c.change(); got != tt.want {
+				t.Errorf("change of %q = %d, want %d", tt.lines, got, tt.want)
 			}
 		})
 	}
 }
 
+// TestParseFacts reads a commit's line in factsFormat, a control character
+// in the author or subject made a space, and refuses a line it can't read.
+func TestParseFacts(t *testing.T) {
+	const h = "0123456789abcdef0123456789abcdef01234567"
+	got, ok := parseFacts(h + "\x000123456\x00Zoë\x1b[31m\x001700000000\x00Add\x1fx\x01y")
+	want := commitFacts{hash: h, abbrev: 7, author: "Zoë [31m", at: 1_700_000_000, subject: "Add x y"}
+	if !ok || got != want {
+		t.Errorf("parseFacts = %+v, %v; want %+v", got, ok, want)
+	}
+	for _, line := range []string{
+		h + "\x000123456\x00a\x001700000000",           // a field short
+		h + "\x00abcdef0\x00a\x001700000000\x00s",      // not its abbreviation
+		h + "\x000123456\x00a\x00yesterday\x00s",       // no time
+		h + "\x000123456\x00a\x001700000000\x00s\x00t", // a subject holding a NUL: still read
+	} {
+		_, ok := parseFacts(line)
+		if wantOK := strings.HasSuffix(line, "\x00t"); ok != wantOK {
+			t.Errorf("parseFacts(%q) ok = %v, want %v", line, ok, wantOK)
+		}
+	}
+}
+
+// TestAppendDate words a commit of the last hour as git does, and any other
+// by its local date and time.
+func TestAppendDate(t *testing.T) {
+	defer func(l *time.Location) { time.Local = l }(time.Local)
+	time.Local = time.UTC
+	const now = 1_000_000 // 1970-01-12 13:46:40 UTC
+	for ago, want := range map[int64]string{
+		0: "0 seconds ago", 1: "1 second ago", 89: "89 seconds ago", 90: "2 minutes ago",
+		3599: "60 minutes ago", 3600: "70-01-12 12:46", -1: "70-01-12 13:46",
+	} {
+		if got := string(appendDate(nil, now-ago, now)); got != want {
+			t.Errorf("appendDate(%d s ago) = %q, want %q", ago, got, want)
+		}
+	}
+}
+
 // shownWidth is the width fzf shows a row at, its escapes dropped and its
-// 0x1f drawn as nothing: the log picker's {1} {6}{3}{4}{2}, the diff
+// 0x1f drawn as nothing: the log picker's fields in their order, the diff
 // pickers' {-1} {-3}{..-4}{-2}.
 func shownWidth(row string, log bool) int {
-	f := strings.Split(regexp.MustCompile("\x1b\\[[0-9;]*m").ReplaceAllString(row, ""), "\x1f")
-	shown := f[3] + " " + f[1] + f[0] + f[2]
+	plain := regexp.MustCompile("\x1b\\[[0-9;]*m").ReplaceAllString(row, "")
 	if log {
-		shown = f[0] + " " + f[5] + f[2] + f[3] + f[1]
+		return textWidth(strings.ReplaceAll(plain, "\x1f", ""))
 	}
-	return utf8.RuneCountInString(shown)
+	f := strings.Split(plain, "\x1f")
+	return utf8.RuneCountInString(f[3] + " " + f[1] + f[0] + f[2])
 }
+
+// TestAppendRow lays out a commit's row: its number right-aligned, its change,
+// its abbreviated hash, its subject without the verb the change stands for,
+// padded or cut short with "..", then its author and date ending at column
+// COLUMNS - 3, every width as a terminal draws it.
+func TestAppendRow(t *testing.T) {
+	defer func(l *time.Location) { time.Local = l }(time.Local)
+	time.Local = time.UTC
+	const now = 1_761_400_000
+	const h = "abc1234def5678abc1234def5678abc1234def56"
+	tests := []struct {
+		name string
+		f    commitFacts
+		n    int
+		cols int
+		want string
+	}{
+		{
+			"a commit of the last hour that deletes files: its verb dropped, how long ago",
+			commitFacts{hash: h, abbrev: 7, author: "a", at: now - 120, subject: "Delete f", change: changeDelete},
+			1, 60,
+			" 1 \x1f" + deleteBadge + "\x1fabc1234\x1f f" + pad(26) + " \x1fa, 2 minutes ago",
+		},
+		{
+			"an older empty commit: no change, its date",
+			commitFacts{hash: h, abbrev: 8, author: "bob", at: 0, subject: "Empty", change: changeNone},
+			10, 60,
+			"10 \x1f" + noBadge + "\x1fabc1234d\x1f Empty" + pad(18) + " \x1fbob, 70-01-01 00:00",
+		},
+		{
+			"a change not known yet: none shown, the verb kept",
+			commitFacts{hash: h, abbrev: 7, author: "a", at: 0, subject: "Add x", change: changeUnknown},
+			2, 60,
+			" 2 \x1f" + noBadge + "\x1fabc1234\x1f Add x" + pad(21) + " \x1fa, 70-01-01 00:00",
+		},
+		{
+			"a subject too long: cut short with dots",
+			commitFacts{hash: h, abbrev: 7, author: "a", at: 0, subject: "Update the subject that goes on and on", change: changeUpdate},
+			3, 40,
+			" 3 \x1f" + updateBadge + "\x1fabc1234\x1f the .. \x1fa, 70-01-01 00:00",
+		},
+		{
+			"a wide author and subject, by the columns they take",
+			commitFacts{hash: h, abbrev: 7, author: "李雷", at: 0, subject: "中文 x", change: changeAdd},
+			4, 43,
+			" 4 \x1f" + addBadge + "\x1fabc1234\x1f 中文 x \x1f李雷, 70-01-01 00:00",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := string(appendRow(nil, tt.f, tt.n, 2, tt.cols, now))
+			if got != tt.want {
+				t.Errorf("appendRow =\n%q\nwant\n%q", got, tt.want)
+			}
+			if w := shownWidth(got, true); w != tt.cols-3 {
+				t.Errorf("the row is %d columns wide, want %d (COLUMNS - 3)", w, tt.cols-3)
+			}
+		})
+	}
+}
+
+// pad returns n spaces.
+func pad(n int) string { return strings.Repeat(" ", n) }
 
 // TestRowsRealGit runs log-rows and path-rows in a real repo: each row as wide
 // as fzf's list (COLUMNS - 3), the changes, verbs and dates from git.
@@ -297,6 +357,7 @@ func TestRowsRealGit(t *testing.T) {
 	commit(now-600, "Add c.txt, change a.txt")
 
 	t.Run("log-rows", func(t *testing.T) {
+		t.Setenv("GIT_HUNK_PICK_LOG_FILL", "0")
 		var b strings.Builder
 		if err := runRows("log-rows", []string{"60"}, &b); err != nil {
 			t.Fatal(err)
@@ -315,15 +376,23 @@ func TestRowsRealGit(t *testing.T) {
 		}
 		for i, row := range rows {
 			f := strings.Split(row, "\x1f")
-			if len(f) != 6 || f[0] != strconv.Itoa(i+1) || f[5] != want[i].badge || strings.TrimSpace(f[3]) != want[i].subject {
+			if len(f) != 5 || f[0] != strconv.Itoa(i+1)+" " || f[1] != want[i].badge || strings.TrimSpace(f[3]) != want[i].subject {
 				t.Errorf("row %d = %q, want number %d, subject %q and badge %q", i+1, row, i+1, want[i].subject, want[i].badge)
 			}
-			if want[i].date != "" && f[1] != "ann, "+want[i].date {
-				t.Errorf("row %d's author and date = %q, want ann, %s", i+1, f[1], want[i].date)
+			if want[i].date != "" && f[4] != "ann, "+want[i].date {
+				t.Errorf("row %d's author and date = %q, want ann, %s", i+1, f[4], want[i].date)
 			}
 			if w := shownWidth(row, true); w != 57 {
 				t.Errorf("row %d is %d columns wide, want 57 (COLUMNS - 3): %q", i+1, w, row)
 			}
+		}
+		// The whole history is the same rows, from the cache the page filled.
+		var all strings.Builder
+		if err := runRows("log-rows", []string{"--all", "60"}, &all); err != nil {
+			t.Fatal(err)
+		}
+		if all.String() != b.String() {
+			t.Errorf("log-rows --all =\n%q\nwant the page's\n%q", all.String(), b.String())
 		}
 	})
 
