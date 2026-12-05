@@ -1,54 +1,5 @@
 {
   "nodes": {
-    "ast-grep-skill": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1793760842,
-        "narHash": "sha256-HFZVX/UYsct8EMtkczBGJNr9RjjDz77zY6SHS1WlKkc=",
-        "owner": "ast-grep",
-        "repo": "agent-skill",
-        "rev": "0613dc7f82bbfb3b557380b54726b92f73358460",
-        "type": "github"
-      },
-      "original": {
-        "owner": "ast-grep",
-        "repo": "agent-skill",
-        "type": "github"
-      }
-    },
-    "claude": {
-      "inputs": {
-        "ast-grep-skill": "ast-grep-skill",
-        "claude-sandbox": [
-          "claude-sandbox"
-        ],
-        "lefthook": [
-          "lefthook"
-        ],
-        "nix-index-database": [
-          "nix-index-database"
-        ],
-        "nixpkgs": [
-          "nixpkgs"
-        ],
-        "permeance": [
-          "permeance"
-        ]
-      },
-      "locked": {
-        "lastModified": 1795524276,
-        "narHash": "sha256-We6svpv9KQa7ewl5d86HaWDl+mUQwtT8rBt9/a71maI=",
-        "owner": "Runeword",
-        "repo": "claude",
-        "rev": "47b621ce6d3f2f6c2e5addbec6fb2fb5fec48c86",
-        "type": "github"
-      },
-      "original": {
-        "owner": "Runeword",
-        "repo": "claude",
-        "type": "github"
-      }
-    },
     "claude-sandbox": {
       "inputs": {
         "nixpkgs": [
@@ -109,26 +60,6 @@
         "type": "github"
       }
     },
-    "nix-index-database": {
-      "inputs": {
-        "nixpkgs": [
-          "nixpkgs"
-        ]
-      },
-      "locked": {
-        "lastModified": 1794739050,
-        "narHash": "sha256-PCGNIyAydZcdUXCxEXTjrS1+wWS+k9E+ENqBkUK2Mpg=",
-        "owner": "nix-community",
-        "repo": "nix-index-database",
-        "rev": "9bd074026d6db75b59aae8cd6071b5f2fe27a36c",
-        "type": "github"
-      },
-      "original": {
-        "owner": "nix-community",
-        "repo": "nix-index-database",
-        "type": "github"
-      }
-    },
     "nixpkgs": {
       "locked": {
         "lastModified": 1794840529,
@@ -169,11 +100,9 @@
     },
     "root": {
       "inputs": {
-        "claude": "claude",
         "claude-sandbox": "claude-sandbox",
         "flake-utils": "flake-utils",
         "lefthook": "lefthook",
-        "nix-index-database": "nix-index-database",
         "nixpkgs": "nixpkgs",
         "permeance": "permeance"
       }
