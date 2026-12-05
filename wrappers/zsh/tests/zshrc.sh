@@ -53,12 +53,14 @@ esac
 # passphrase reaches gpg as is; its answer shows under the line. A
 # line that looks like it holds a secret is not sent, and Alt+Shift+H
 # is still zsh's run-help, which hands the command to man. Stand-ins:
-# a claude that records what it got, pass, a zle that prints -M
-# messages, man.
-mkdir -p "$HOME/explain/bin"
-printf '#!/bin/sh\necho "config=$CLAUDE_CONFIG_DIR token=$CLAUDE_CODE_OAUTH_TOKEN $*" > "$HOME/explain/args"\ncat > "$HOME/explain/stdin"\necho It lists commits.\n' >"$HOME/explain/bin/claude"
+# a claude that records what it got, not on PATH but in the package a
+# stand-in nix builds for the claude flake's default one, pass, a zle
+# that prints -M messages, man.
+mkdir -p "$HOME/explain/bin" "$HOME/explain/package/bin"
+printf '#!/bin/sh\necho "config=$CLAUDE_CONFIG_DIR token=$CLAUDE_CODE_OAUTH_TOKEN $*" > "$HOME/explain/args"\ncat > "$HOME/explain/stdin"\necho It lists commits.\n' >"$HOME/explain/package/bin/claude"
+printf '#!/bin/sh\n[ "$1 $4" = "build github:Runeword/claude#default" ] && echo "$HOME/explain/package"\n' >"$HOME/explain/bin/nix"
 printf '#!/bin/sh\n[ "$*" = "show claude/oauth-token" ] && echo sk-ant-oat01-fake\n' >"$HOME/explain/bin/pass"
-chmod +x "$HOME/explain/bin/claude" "$HOME/explain/bin/pass"
+chmod +x "$HOME/explain/package/bin/claude" "$HOME/explain/bin/nix" "$HOME/explain/bin/pass"
 explain='path=($HOME/explain/bin $path); export CLAUDE_CONFIG_DIR=$HOME/.claude-1
   zle() { [[ $1 != -M ]] || print -r -- "M: $argv[-1]"; }
   man() { print -r -- "man $*"; }
