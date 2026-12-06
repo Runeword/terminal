@@ -27,7 +27,8 @@
 #                             closed ones, open another when the open one
 #                             closed, unstack a stack left with one, and keep
 #                             the header as high as the stack has panes (the
-#                             header runs it before each draw)
+#                             header runs it when a draw finds its stack out
+#                             of line)
 #   release <header> <open>   give a header's folded panes back to the window,
 #                             under <open>, or close them with the window (the
 #                             header runs it as it goes away)
@@ -257,11 +258,12 @@ sync() {
   done
   set -- $kept
   case " $* " in *" $open "*) gone='' ;; *) gone=1 ;; esac
-  # Every header syncs at each signal, which most often changes nothing in
-  # its stack (a pane focused, a pane opened in another stack): then it takes
-  # no lock, which the headers of every stack would otherwise take in turn,
-  # each waiting 0.1 s at least for the one before. A change is made under the
-  # lock, from the stack read again, as a step may be changing it.
+  # The header checks the same before it runs sync, but a step may have put
+  # the stack in line since its read: then sync changes nothing and takes no
+  # lock, which the headers of every stack, each syncing at each signal, once
+  # took in turn, each waiting 0.1 s at least for the one before. A change is
+  # made under the lock, from the stack read again, as a step may be changing
+  # it.
   if [ $# -ge 2 ] && [ -z "$gone" ] && [ "$*" = "$members" ] && { [ "$zoomed" = 1 ] || [ "$height" = $# ]; }; then
     return 0
   fi
