@@ -181,7 +181,7 @@ let
     };
     passthru.tests.smoke = permeance.tests.mkSmoke {
       name = "tmux";
-      description = "Verify tmux config loads without errors, uses the zsh wrapper, enables resurrect pane-content capture, turns passthrough off, copies through copy-dedent.sh, one paste buffer per copy without the indentation its lines share on screen, opens the link under the copy-mode cursor on Ctrl+Enter, opens the pane below on Alt+H, into a stack unless its column holds panes side by side, from a zoomed pane too, goes to the next and previous pane on Ctrl+Tab and Ctrl+Shift+Tab, through a stack's panes in tmux alone, waiting on no lock, as a click on a header's title and M-w/M-W in a stack do, and resizes no pane as it switches, stacks a column's panes on Alt+Shift+Z, the focused one open under a list of the stack's titles, its own last, the others back round the stack, the next pane's right above it, each led by its pane's number in the stack, which a click opens, the border under the list in the focus colour and no empty row at the window's bottom, the folded panes waiting in a session of their own that the session keys leave out, the list drawn again for every change, two that come while it draws included, and unstacks them again, a header that goes after its stack was taken apart leaving the window's panes as they are, takes none of zsh's default keys but those it means to, reorders windows by dragging their status-bar name, renders sessions sorted-by-number so they can be dragged to reorder too, picks the nearer name when a click on the bar falls between two, keeps M-t's window after the current one in a full session by pushing the session's last window into a new session next to it, moves a window to another session without leaving a gap in the window numbers of the one it left, closes the session numbers up to 1..N even from a session 0, gives each session a color of its own, which a thin line under the window list is drawn in, dimmed but under the current window and the spaces at its ends, shows the current session's AI label three spaces after the session numbers, the window list staying centred as if alone, goes to the next and previous session by number and lands a client whose session closes on the one before it by number, shows each window's AI name of one to three words in place of its program, the names and the session's label made on session and window switches, the label also set with M-N, marks the windows and sessions whose Claude is working, each mark breathing in its session's color, the current window's and your session's too, and tells tmux that Alacritty takes synchronized updates";
+      description = "Verify tmux config loads without errors, uses the zsh wrapper, enables resurrect pane-content capture, turns passthrough off, copies through copy-dedent.sh, one paste buffer per copy without the indentation its lines share on screen, opens the link under the copy-mode cursor on Ctrl+Enter, opens the pane below on Alt+H, into a stack unless its column holds panes side by side, from a zoomed pane too, goes to the next and previous pane on Ctrl+Tab and Ctrl+Shift+Tab, through a stack's panes in tmux alone, waiting on no lock, as a click on a header's title and M-w/M-W in a stack do, and resizes no pane as it switches, stacks a column's panes on Alt+Shift+Z, the focused one open under a list of the stack's titles, its own last, the others back round the stack, the next pane's right above it, each led by its pane's number in the stack, which a click opens, the border under the list in the focus colour and no empty row at the window's bottom, the folded panes waiting in a session of their own that the session keys leave out, the list drawn again for every change, two that come while it draws included, each draw one tmux call, and unstacks them again, a header that goes after its stack was taken apart leaving the window's panes as they are, takes none of zsh's default keys but those it means to, reorders windows by dragging their status-bar name, renders sessions sorted-by-number so they can be dragged to reorder too, picks the nearer name when a click on the bar falls between two, keeps M-t's window after the current one in a full session by pushing the session's last window into a new session next to it, moves a window to another session without leaving a gap in the window numbers of the one it left, closes the session numbers up to 1..N even from a session 0, gives each session a color of its own, which a thin line under the window list is drawn in, dimmed but under the current window and the spaces at its ends, shows the current session's AI label three spaces after the session numbers, the window list staying centred as if alone, goes to the next and previous session by number and lands a client whose session closes on the one before it by number, shows each window's AI name of one to three words in place of its program, the names and the session's label made on session and window switches, the label also set with M-N, marks the windows and sessions whose Claude is working, each mark breathing in its session's color, the current window's and your session's too, and tells tmux that Alacritty takes synchronized updates";
       script = ''
         # Each $(…) below runs its tmux server in a socket directory of its
         # own (fresh): kill-server returns before the server has exited, and a
@@ -662,8 +662,9 @@ let
         # runner. Here the focus moves off the stack while the header draws,
         # with a second signal in the same command. awk, which the header draws
         # with, is made slow for one draw, on the server's PATH alone: it takes
-        # in the whole list of panes, so the header has read them, says so
-        # ($slowed), and waits a second. The open pane's title has to turn grey
+        # in the list of panes, up to the line "." that ends the header's read,
+        # so the header has read them and started its wait, says so ($slowed),
+        # and waits a second. The open pane's title has to turn grey
         # all the same, and the slow draw to have happened. The header settles
         # before awk is made slow; the stack is made from run-shell, as in the
         # test below.
@@ -675,7 +676,7 @@ let
           {
             printf '#!%s\n' "$(command -v sh)"
             printf 'rm %s 2>/dev/null || exec %s "$@"\n' "$slow" "$(command -v awk)"
-            printf 'cat >%s\n: >%s\nsleep 1\n' "$HOME/panes" "$slowed"
+            printf '%s >%s\n: >%s\nsleep 1\n' "sed '/^\.\$/q'" "$HOME/panes" "$slowed"
             printf 'exec %s "$@" <%s\n' "$(command -v awk)" "$HOME/panes"
           } >"$HOME/shim/awk"
           chmod +x "$HOME/shim/awk"
@@ -723,6 +724,49 @@ let
           ok "a stack's list keeps up with two changes that come while it draws: the focus moving off the stack turns the open pane's title grey"
         else
           fail "a stack's list before and after a pane opened beside it, then after the focus moved there with a second signal while the header drew slowly, left '$missed', expected '$expected'"
+        fi
+
+        # A header draws again with one tmux call, which reads the stack and
+        # every pane's title and starts its wait, and runs no stack.sh while
+        # its stack is in line with its panes. It took five, a stack.sh sync's
+        # among them, and set an option at each draw, which redraws every
+        # client: a header showed a switch ~60 ms after the key on Linux, ~110
+        # ms with four stacks. tmux is counted on the server's PATH alone, for
+        # one signal once the header has settled; each call is recorded with
+        # its commands, the read's list-panes and the wait-for in one.
+        calls=$(
+          PATH=${self}/bin:$PATH
+          fresh
+          mkdir "$HOME/count"
+          {
+            printf '#!%s\n' "$(command -v sh)"
+            printf 'echo "$*" >>%s\n' "$HOME/calls"
+            printf 'exec %s "$@"\n' "$(command -v tmux)"
+          } >"$HOME/count/tmux"
+          chmod +x "$HOME/count/tmux"
+          tmux start-server \; set -g default-shell "$(command -v sh)" \; \
+            set-environment -g PATH "$HOME/count:$PATH" \; new-session -d -s 1 -n w
+          one=$(tmux display -p -t =1:w '#{pane_id}')
+          tmux run-shell "sh \$PERMEANCE_TREE/.config/tmux/scripts/stack.sh toggle $one '''"
+          for _ in $(seq 50); do
+            [ "$(tmux list-panes -t =1:w -F '#{?@stack_members,#{pane_height},}' | grep .)" = 2 ] && break
+            sleep 0.1
+          done
+          sleep 1
+          : >"$HOME/calls"
+          tmux wait-for -S stacks
+          for _ in $(seq 50); do
+            [ -s "$HOME/calls" ] && break
+            sleep 0.1
+          done
+          sleep 1
+          printf '%s %s\n' "$(wc -l <"$HOME/calls" | tr -d ' ')" "$(grep -c 'list-panes .* wait-for stacks' "$HOME/calls")"
+          tmux kill-server
+        ) || true
+        if [ "$calls" = '1 1' ]; then
+          ok "a stack's header draws again with one tmux call, which reads the stack and starts its wait for the next change, and no stack.sh"
+        else
+          fail "a stack's header, drawing once again, made tmux calls and reads waited on in the same call '$calls', expected '1 1'"
         fi
 
         # A header that a step took down (dissolve, unstack) gives nothing back
