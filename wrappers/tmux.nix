@@ -904,6 +904,20 @@ let
           name x2
           step below "$y"
           name y2
+          lines() {
+            for h in $(tmux list-panes -t =1:w -F '#{?@stack_members,#{pane_id},}'); do
+              tmux -u capture-pane -p -t "$h" | sed 's/─/-/g' | cut -c1-10 | paste -sd'|' -
+            done | paste -sd' ' -
+          }
+          # Both headers drawn before the lock is held: a header comes in a
+          # line high, as high as its stack only once its step is done, and a
+          # first sync that reads it a line high takes the lock to fix it.
+          # Held, the lock would keep that header blank for the 5 s a step
+          # waits on it, where a step lets it go at once.
+          for _ in $(seq 50); do
+            [ "$(lines)" = '-- 1 x ---|-- 2 x2 -- -- 1 y ---|-- 2 y2 --' ] && break
+            sleep 0.1
+          done
           tmux select-pane -t "$p"
           lockdir=$(tmux display -p '#{socket_path}').stack-lock
           until mkdir "$lockdir" 2>/dev/null; do sleep 0.05; done
@@ -919,11 +933,6 @@ let
             done
             focused
           done
-          lines() {
-            for h in $(tmux list-panes -t =1:w -F '#{?@stack_members,#{pane_id},}'); do
-              tmux -u capture-pane -p -t "$h" | sed 's/─/-/g' | cut -c1-10 | paste -sd'|' -
-            done | paste -sd' ' -
-          }
           want='-- 1 x ---|-- 2 x2 -- -- 2 y2 --|-- 1 y ---'
           for _ in $(seq 20); do
             [ "$(lines)" = "$want" ] && break
