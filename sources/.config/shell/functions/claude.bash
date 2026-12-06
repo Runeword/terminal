@@ -145,6 +145,15 @@ __claude_vm() {
   __claude "$@"
 }
 
+# __claude in this pane (leader clh): the launch runs in the shell that typed
+# it, as it does outside tmux, rather than in a window of its own. An empty
+# TMUX, a local, is what __claude_run reads; claude itself never sees TMUX,
+# which the claude wrapper unsets.
+__claude_here() {
+  local TMUX=
+  __claude "$@"
+}
+
 # A quick question (leader ca), answered in this pane. vared reads it on a line
 # of its own, as text the shell never parses, so quotes, $ and ? reach claude
 # as typed, and on stdin, where a leading - is not taken for an option; an
