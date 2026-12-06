@@ -94,6 +94,28 @@ park() {
   fi
 }
 
+# A new pane, folded: a window opened in session <session> right after its
+# window <index>, as a pane split off there would be, in the same directory
+# and with that session's environment, and moved to the stacks session in the
+# same call, so that no client shows it there. add and stack bring it in with
+# swap-pane, as Ctrl+Tab opens a folded pane: split off the pane it opens
+# under, the new pane showed at half that pane's height, then moved up under
+# the header as that pane folded.
+fresh() {
+  set -- new-window -d -a -t "$1:$2" -P -F '#{pane_id}' \; move-window -d -s "$1:$(($2 + 1))" -t =stacks:
+  if tmux has-session -t =stacks 2>/dev/null; then
+    new=$(tmux "$@")
+  else
+    new=$(tmux new-session -d -s stacks -n hold 'sleep 60' \; "$@" \; kill-window -t =stacks:hold)
+  fi || {
+    # The window stays in the session if the move failed, as it does once the
+    # stacks session closed since it was looked for.
+    [ -z "$new" ] || tmux kill-pane -t "$new"
+    return 1
+  }
+  echo "$new"
+}
+
 # Unset pane-border-indicators in <window> unless a header other than <header>
 # is left in it, and pane-border-status, which stacks set before their titles
 # moved into the header.
@@ -108,8 +130,8 @@ borders() {
 # floats.
 stack() {
   pane=$1 client=$2 below=$3
-  read -r left width floating zoomed <<EOF
-$(tmux display -p -t "$pane" '#{pane_left} #{pane_width} #{pane_floating_flag} #{window_zoomed_flag}')
+  read -r left width height floating zoomed window session index <<EOF
+$(tmux display -p -t "$pane" '#{pane_left} #{pane_width} #{pane_height} #{pane_floating_flag} #{window_zoomed_flag} #{window_id} #{session_id} #{window_index}')
 EOF
   if [ "$floating" = 1 ] && [ -z "$below" ]; then
     tmux display-message ${client:+-c "$client"} "A floating pane doesn't stack"
@@ -118,8 +140,8 @@ EOF
   # Zoomed, the pane spans the window, and no pane would share its column:
   # the column is read once the window is unzoomed.
   if [ "$zoomed" = 1 ]; then
-    read -r left width <<EOF
-$(tmux resize-pane -Z -t "$pane" \; display -p -t "$pane" '#{pane_left} #{pane_width}')
+    read -r left width height <<EOF
+$(tmux resize-pane -Z -t "$pane" \; display -p -t "$pane" '#{pane_left} #{pane_width} #{pane_height}')
 EOF
   fi
   # The pane's column: the panes as wide as it that start where it does, from
@@ -127,9 +149,24 @@ EOF
   members=$(tmux list-panes -t "$pane" -F '#{pane_top} #{pane_id} #{pane_left} #{pane_width} #{pane_floating_flag}#{@stack_head}#{@stack_members}' |
     awk -v l="$left" -v w="$width" '$3 == l && $4 == w && $5 == "0" { print $1, $2 }' | sort -n | awk '{ printf "%s%s", (NR > 1 ? " " : ""), $2 }')
   if [ "$members" = "$pane" ]; then
-    # Alone in its column: a pane below to stack with, the one open.
-    new=$(tmux split-window -v -t "$pane" -P -F '#{pane_id}') || return 0
-    members="$pane $new" open=$new
+    # Alone in its column: a pane below to stack with, the one open. It opens
+    # folded (fresh) and comes in in the pane's place as the pane folds, in
+    # the call that splits the header off above the pane, so that the window
+    # goes from the pane to the stack at once; its window is first made the
+    # size the pane has under a header two lines high. In that call the
+    # header, split off, is the window's active pane until the open pane is
+    # selected, and so what the window's id names for a pane option, and
+    # what the P loop finds for its id. A call that fails takes the new pane
+    # back.
+    new=$(fresh "$session" "$index") || return 0
+    active='#{P:#{?pane_active,#{pane_id},}}'
+    tmux resize-window -t "$new" -x "$width" -y "$((height - 3))" \; \
+      split-window -v -b -l 2 -t "$pane" "exec sh '$dir/stack-header.sh'" \; \
+      set -p -t "$window" @stack_members "$pane $new" \; set -p -t "$window" @stack_open "$new" \; \
+      set -w -t "$window" pane-border-indicators off \; set -Fp -t "$pane" @stack_head "$active" \; \
+      swap-pane -d -s "$new" -t "$pane" \; set -Fp -t "$new" @stack_head "$active" \; \
+      select-pane -t "$new" \; wait-for -S stacks || tmux kill-pane -t "$new"
+    return 0
   elif [ "$below" ]; then
     # A column Alt+Shift+Z unstacked, or a floating pane, which is in none:
     # the pane below splits off, 8 lines high, as before stacks were the
@@ -202,21 +239,27 @@ below() {
   fi
 }
 
-# The new pane opens under the open one, which folds, and comes after it.
+# The new pane opens under the open one, which folds, and comes after it. It
+# opens folded (fresh) and comes in in the open pane's place as Ctrl+Tab
+# opens one, in the call that makes the header a line higher, its window
+# first made the size the open pane then has. A call that fails takes the new
+# pane back.
 add() {
   open=$1
-  head=$(opt "$open" @stack_head)
-  new=$(tmux split-window -v -t "$open" -P -F '#{pane_id}') || return 0
+  read -r width height session index head <<EOF
+$(tmux display -p -t "$open" '#{pane_width} #{pane_height} #{session_id} #{window_index} #{@stack_head}')
+EOF
+  new=$(fresh "$session" "$index") || return 0
   members=''
   for m in $(opt "$head" @stack_members); do
     members="$members $m"
     [ "$m" = "$open" ] && members="$members $new"
   done
   set -- $members
-  tmux set -p -t "$new" @stack_head "$head" \; set -p -t "$head" @stack_members "$*" \; \
-    set -p -t "$head" @stack_open "$new"
-  park "$open"
-  tmux resize-pane -t "$head" -y "$#" \; select-pane -t "$new" \; wait-for -S stacks
+  tmux resize-pane -t "$head" -y "$#" \; resize-window -t "$new" -x "$width" -y "$((height - 1))" \; \
+    swap-pane -d -s "$new" -t "$open" \; set -p -t "$new" @stack_head "$head" \; \
+    set -p -t "$head" @stack_members "$*" \; set -p -t "$head" @stack_open "$new" \; \
+    select-pane -t "$new" \; wait-for -S stacks || tmux kill-pane -t "$new"
 }
 
 # The last pane of a stack back in the column, under the header, which goes.
