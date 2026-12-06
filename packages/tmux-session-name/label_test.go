@@ -37,6 +37,51 @@ func TestSanitize(t *testing.T) {
 	}
 }
 
+func TestCleanLabel(t *testing.T) {
+	for _, tc := range []struct{ in, want string }{
+		{"Naming tmux sessions in terminal", "Naming tmux sessions in terminal"},
+		{"  Fixing   the\tbar  ", "Fixing the bar"},
+		{"First line\nsecond line", "First line"},
+		{"Tuning labels.", "Tuning labels"},
+		{"Notes, todo -", "Notes, todo"},
+		{"Waiting for review…", "Waiting for review"},
+		// No # is left to open a tmux style or format, and no ; to end a
+		// tmux command.
+		{"#[fg=red]#{pane_title}", "[fg=red]{pane_title}"},
+		{"Fix this; then that;", "Fix this then that"},
+		// A typed label keeps its capitals and its accents, but not what
+		// doesn't print.
+		{"Réparer la barre", "Réparer la barre"},
+		{"bidi\u202etext zero\u200bwidth", "biditext zerowidth"},
+		// Cut between two words, never mid-word, to fit 60 characters.
+		{"Reviewing sandbox pins and running seccomp filter tests in claude-sandbox", "Reviewing sandbox pins and running seccomp filter tests in"},
+		{strings.Repeat("x", 70), strings.Repeat("x", 60)},
+		{strings.Repeat("é", 70), strings.Repeat("é", 60)},
+		{"", ""},
+		{"!!!", ""},
+		{"...", ""},
+	} {
+		if got := cleanLabel(tc.in); got != tc.want {
+			t.Errorf("cleanLabel(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
+func TestTrimDangling(t *testing.T) {
+	for _, tc := range []struct{ in, want string }{
+		{"Naming tmux sessions in", "Naming tmux sessions"},
+		{"Fixing the bar and the", "Fixing the bar"},
+		{"Release notes, and", "Release notes"},
+		{"Work In", "Work"},
+		{"Fixing the bar", "Fixing the bar"},
+		{"The", "The"},
+	} {
+		if got := trimDangling(tc.in); got != tc.want {
+			t.Errorf("trimDangling(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
 func TestCleanTitle(t *testing.T) {
 	for _, tc := range []struct{ title, program, want string }{
 		{"✳ Tmux session AI naming", "claude", "Tmux session AI naming"},
@@ -74,25 +119,29 @@ func TestParsePanes(t *testing.T) {
 func TestFingerprint(t *testing.T) {
 	shell := pane{window: "1", program: "zsh", folder: "terminal", branch: "main"}
 	claude := pane{window: "2", program: "claude", folder: "terminal", branch: "main", title: "Fix the bar"}
-	base := fingerprint([]pane{shell, claude})
 	moved := shell
 	moved.window = "3"
 	second := shell
 	second.window = "4"
 	for _, tc := range []struct {
-		name  string
-		panes []pane
-		same  bool
+		name              string
+		panes             []pane
+		sameName, sameLbl bool // a window name's fingerprint, a label's
 	}{
-		{"reordered", []pane{claude, shell}, true},
-		{"window moved", []pane{moved, claude}, true},
-		{"second shell beside the first", []pane{shell, claude, second}, true},
-		{"program started", []pane{{window: "1", program: "nvim", folder: "terminal", branch: "main"}, claude}, false},
-		{"branch switched", []pane{shell, {window: "2", program: "claude", folder: "terminal", branch: "fix", title: "Fix the bar"}}, false},
-		{"new topic", []pane{shell, {window: "2", program: "claude", folder: "terminal", branch: "main", title: "Docs"}}, false},
+		{"reordered", []pane{claude, shell}, true, true},
+		{"window moved", []pane{moved, claude}, true, true},
+		{"second shell beside the first", []pane{shell, claude, second}, true, true},
+		{"program started: the label's prompt has no programs", []pane{{window: "1", program: "nvim", folder: "terminal", branch: "main"}, claude}, false, true},
+		{"main to master: the label's prompt shows neither", []pane{{window: "1", program: "zsh", folder: "terminal", branch: "master"}, claude}, false, true},
+		{"branch switched", []pane{shell, {window: "2", program: "claude", folder: "terminal", branch: "fix", title: "Fix the bar"}}, false, false},
+		{"new topic", []pane{shell, {window: "2", program: "claude", folder: "terminal", branch: "main", title: "Docs"}}, false, false},
 	} {
-		if got := fingerprint(tc.panes) == base; got != tc.same {
-			t.Errorf("%s: same fingerprint = %v, want %v", tc.name, got, tc.same)
+		base := []pane{shell, claude}
+		if got := fingerprint(tc.panes, pane.describe) == fingerprint(base, pane.describe); got != tc.sameName {
+			t.Errorf("%s: same name fingerprint = %v, want %v", tc.name, got, tc.sameName)
+		}
+		if got := fingerprint(tc.panes, pane.labelLine) == fingerprint(base, pane.labelLine); got != tc.sameLbl {
+			t.Errorf("%s: same label fingerprint = %v, want %v", tc.name, got, tc.sameLbl)
 		}
 	}
 	// A spinner frame reaches the fingerprint only through the title, which
@@ -102,24 +151,38 @@ func TestFingerprint(t *testing.T) {
 	}
 }
 
-func TestIdleLabel(t *testing.T) {
+func TestPlainLabel(t *testing.T) {
+	services := []pane{
+		{program: "zsh", folder: "alpha-service"},
+		{program: "zsh", folder: "beta-service"},
+		{program: "zsh", folder: "gamma-service"},
+		{program: "zsh", folder: "delta-service"},
+		{program: "zsh", folder: "epsilon-service"},
+	}
 	for _, tc := range []struct {
 		name   string
 		panes  []pane
 		want   string
 		wantOK bool
 	}{
-		{"shells in one folder", []pane{{program: "zsh", folder: "terminal"}, {program: "bash", folder: "terminal"}}, "terminal", true},
-		{"home", []pane{{program: "zsh", folder: "~"}}, "home", true},
-		{"dots in the name", []pane{{program: "zsh", folder: "dotfiles.nvim"}}, "dotfiles-nvim", true},
-		{"two folders", []pane{{program: "zsh", folder: "terminal"}, {program: "zsh", folder: "neovim"}}, "", false},
-		{"a program", []pane{{program: "zsh", folder: "terminal"}, {program: "nvim", folder: "terminal"}}, "", false},
-		{"root", []pane{{program: "zsh", folder: "/"}}, "", false},
+		{"one folder", []pane{{program: "zsh", folder: "terminal"}, {program: "nvim", folder: "terminal"}}, "Working in the terminal folder", true},
+		{"home", []pane{{program: "htop", folder: "~"}}, "Working in the home folder", true},
+		{"root", []pane{{program: "zsh", folder: "/"}}, "Working in the root folder", true},
+		{"dots in the name", []pane{{program: "zsh", folder: "dotfiles.nvim"}}, "Working in the dotfiles.nvim folder", true},
+		{
+			"folders in window order, each once",
+			[]pane{{program: "zsh", folder: "terminal"}, {program: "zsh", folder: "claude-sandbox"}, {program: "nvim", folder: "terminal"}, {program: "zsh", folder: "permeance"}},
+			"Working in terminal, claude-sandbox and permeance", true,
+		},
+		{"home among them", []pane{{program: "zsh", folder: "~"}, {program: "nvim", folder: "notes"}}, "Working in home and notes", true},
+		{"too long to name them: counted", services, "Working in 5 folders", true},
+		{"a long name, cut", []pane{{program: "zsh", folder: strings.Repeat("a", 40)}}, "Working in the " + strings.Repeat("a", 29) + "… folder", true},
+		{"no path", []pane{{program: "zsh", folder: "-"}}, "", false},
 		{"no panes", nil, "", false},
 	} {
-		got, ok := idleLabel(tc.panes)
+		got, ok := plainLabel(tc.panes)
 		if got != tc.want || ok != tc.wantOK {
-			t.Errorf("%s: idleLabel = %q, %v, want %q, %v", tc.name, got, ok, tc.want, tc.wantOK)
+			t.Errorf("%s: plainLabel = %q, %v, want %q, %v", tc.name, got, ok, tc.want, tc.wantOK)
 		}
 	}
 }
@@ -127,12 +190,18 @@ func TestIdleLabel(t *testing.T) {
 func TestPrompt(t *testing.T) {
 	got := prompt([]pane{
 		{window: "1", program: "nvim", folder: "terminal", branch: "main"},
+		// Without its program, the same line as the editor's.
+		{window: "1", program: "zsh", folder: "terminal", branch: "main"},
 		{window: "2", program: "claude", folder: "terminal", branch: "main", title: "Tmux session AI naming"},
 		{window: "3", program: "zsh", folder: "~"},
+		{window: "4", program: "nvim", folder: "shop", branch: "feat/checkout"},
+		{window: "5", program: "node", folder: "front", branch: "master"},
 	})
-	want := "1 nvim terminal main\n" +
-		"2 claude terminal main \"Tmux session AI naming\"\n" +
-		"3 zsh ~ -\n"
+	want := "1 terminal -\n" +
+		"2 terminal - \"Tmux session AI naming\"\n" +
+		"3 ~ -\n" +
+		"4 shop feat/checkout\n" +
+		"5 front -\n"
 	if got != want {
 		t.Errorf("prompt =\n%s\nwant\n%s", got, want)
 	}
@@ -217,21 +286,26 @@ func TestRun(t *testing.T) {
 	now := time.Unix(1_790_000_000, 0)
 	work := "@1\t1\tnvim\t/home/u/terminal\tlaptop\n@2\t2\tclaude\t/home/u/terminal\t✳ Tmux session AI naming\n"
 	idle := "@1\t1\tzsh\t/home/u/terminal\tlaptop\n@2\t2\tzsh\t/home/u/terminal\tlaptop\n"
-	workFP := fingerprint(parsePanes(work, "/home/u", "laptop", func(string) string { return "" }))
-	idleFP := fingerprint(parsePanes(idle, "/home/u", "laptop", func(string) string { return "" }))
+	fp := func(lines string, branches map[string]string) string {
+		return fingerprint(parsePanes(lines, "/home/u", "laptop", func(dir string) string { return branches[dir] }), pane.labelLine)
+	}
+	workFP, idleFP := fp(work, nil), fp(idle, nil)
+	feature := map[string]string{"/home/u/terminal": "feat/labels"}
 	recent := now.Add(-10 * time.Second).Unix()
 	old := now.Add(-10 * time.Minute).Unix()
 	at := fmt.Sprint(now.Unix())
+	const idleLabel = "Working in the terminal folder"
 	for _, tc := range []struct {
-		name    string
-		tmux    fakeTmux
-		force   bool
-		answer  string
-		failing bool // the model call fails
-		locked  bool // another run holds the session's lock
-		asks    int  // model calls expected
-		writes  []string
-		wantErr bool
+		name     string
+		tmux     fakeTmux
+		force    bool
+		branches map[string]string
+		answer   string
+		failing  bool // the model call fails
+		locked   bool // another run holds the session's lock
+		asks     int  // model calls expected
+		writes   []string
+		wantErr  bool
 	}{
 		{
 			name: "session gone",
@@ -245,55 +319,74 @@ func TestRun(t *testing.T) {
 			name:   "no client, forced",
 			tmux:   fakeTmux{state: stateLine("0", "", "", 0, "", ""), panes: work},
 			force:  true,
-			answer: "tmux-ai-names",
+			answer: "Naming tmux sessions in terminal",
 			asks:   1,
-			writes: []string{"set-option -t $1 -- @label tmux-ai-names ; set-option -t $1 -- @label_fp " + workFP + " ; set-option -t $1 -- @label_at " + at},
+			writes: []string{"set-option -t $1 -- @label Naming tmux sessions in terminal ; set-option -t $1 -- @label_fp " + workFP + " ; set-option -t $1 -- @label_at " + at},
 		},
 		{
-			name:   "pinned",
-			tmux:   fakeTmux{state: stateLine("1", "tmux-ai-names", workFP, old, "", "Docs Work"), panes: work},
-			writes: []string{"set-option -t $1 -- @label docs-work"},
+			name:   "pinned: kept as typed, but for # and ;",
+			tmux:   fakeTmux{state: stateLine("1", "Naming tmux sessions", workFP, old, "", "  Docs  #work; "), panes: work},
+			writes: []string{"set-option -t $1 -- @label Docs work"},
 		},
 		{
 			name: "pinned, label already the pin",
-			tmux: fakeTmux{state: stateLine("1", "docs-work", workFP, old, "", "docs work"), panes: work},
+			tmux: fakeTmux{state: stateLine("1", "Docs work", workFP, old, "", "Docs   work"), panes: work},
 		},
 		{
 			name: "nothing changed",
-			tmux: fakeTmux{state: stateLine("1", "tmux-ai-names", workFP, old, "", ""), panes: work},
+			tmux: fakeTmux{state: stateLine("1", "Naming tmux sessions", workFP, old, "", ""), panes: work},
+		},
+		{
+			name: "a program started: nothing new for the label",
+			tmux: fakeTmux{state: stateLine("1", "Naming tmux sessions", workFP, old, "", ""), panes: strings.Replace(work, "nvim", "make", 1)},
 		},
 		{
 			name:   "nothing changed, forced",
-			tmux:   fakeTmux{state: stateLine("1", "tmux-ai-names", workFP, recent, "", ""), panes: work},
+			tmux:   fakeTmux{state: stateLine("1", "Naming tmux sessions", workFP, recent, "", ""), panes: work},
 			force:  true,
-			answer: "terminal-bar",
+			answer: "Fixing the bar in terminal",
 			asks:   1,
-			writes: []string{"set-option -t $1 -- @label terminal-bar ; set-option -t $1 -- @label_at " + at},
+			writes: []string{"set-option -t $1 -- @label Fixing the bar in terminal ; set-option -t $1 -- @label_at " + at},
 		},
 		{
-			name:   "idle shells: the folder, no model",
+			name:   "nothing but folders: they make the label, no model",
 			tmux:   fakeTmux{state: stateLine("1", "", "", 0, "", ""), panes: idle},
-			writes: []string{"set-option -t $1 -- @label terminal ; set-option -t $1 -- @label_fp " + idleFP},
+			writes: []string{"set-option -t $1 -- @label " + idleLabel + " ; set-option -t $1 -- @label_fp " + idleFP},
+		},
+		{
+			name:     "shells on a feature branch: the model",
+			tmux:     fakeTmux{state: stateLine("1", idleLabel, idleFP, old, "", ""), panes: idle},
+			branches: feature,
+			answer:   "Working on labels in terminal",
+			asks:     1,
+			writes:   []string{"set-option -t $1 -- @label Working on labels in terminal ; set-option -t $1 -- @label_fp " + fp(idle, feature) + " ; set-option -t $1 -- @label_at " + at},
 		},
 		{
 			name:   "changed: ask the model",
-			tmux:   fakeTmux{state: stateLine("1", "terminal", idleFP, old, "", ""), panes: work},
-			answer: "Tmux AI Names\n",
+			tmux:   fakeTmux{state: stateLine("1", idleLabel, idleFP, old, "", ""), panes: work},
+			answer: "Naming tmux sessions.\n",
 			asks:   1,
-			writes: []string{"set-option -t $1 -- @label tmux-ai-names ; set-option -t $1 -- @label_fp " + workFP + " ; set-option -t $1 -- @label_at " + at},
+			writes: []string{"set-option -t $1 -- @label Naming tmux sessions ; set-option -t $1 -- @label_fp " + workFP + " ; set-option -t $1 -- @label_at " + at},
+		},
+		{
+			name:   "the answer ends on a word no sentence ends on: taken off",
+			tmux:   fakeTmux{state: stateLine("1", idleLabel, idleFP, old, "", ""), panes: work},
+			answer: "Naming tmux sessions in",
+			asks:   1,
+			writes: []string{"set-option -t $1 -- @label Naming tmux sessions ; set-option -t $1 -- @label_fp " + workFP + " ; set-option -t $1 -- @label_at " + at},
 		},
 		{
 			name: "changed within the cooldown",
-			tmux: fakeTmux{state: stateLine("1", "terminal", idleFP, recent, "", ""), panes: work},
+			tmux: fakeTmux{state: stateLine("1", idleLabel, idleFP, recent, "", ""), panes: work},
 		},
 		{
 			name:   "another run holds the lock",
-			tmux:   fakeTmux{state: stateLine("1", "terminal", idleFP, old, "", ""), panes: work},
+			tmux:   fakeTmux{state: stateLine("1", idleLabel, idleFP, old, "", ""), panes: work},
 			locked: true,
 		},
 		{
 			name:    "the model fails: keep the label, note why",
-			tmux:    fakeTmux{state: stateLine("1", "terminal", idleFP, old, "", ""), panes: work},
+			tmux:    fakeTmux{state: stateLine("1", idleLabel, idleFP, old, "", ""), panes: work},
 			failing: true,
 			asks:    1,
 			writes:  []string{"set-option -t $1 -- @label_at " + at + " ; set-option -t $1 -- @label_err model: offline"},
@@ -301,7 +394,7 @@ func TestRun(t *testing.T) {
 		},
 		{
 			name:    "the answer has no label",
-			tmux:    fakeTmux{state: stateLine("1", "terminal", idleFP, old, "", ""), panes: work},
+			tmux:    fakeTmux{state: stateLine("1", idleLabel, idleFP, old, "", ""), panes: work},
 			answer:  "!!!",
 			asks:    1,
 			writes:  []string{`set-option -t $1 -- @label_at ` + at + ` ; set-option -t $1 -- @label_err model: no label in the answer "!!!"`},
@@ -309,31 +402,31 @@ func TestRun(t *testing.T) {
 		},
 		{
 			name:   "a later success clears the error",
-			tmux:   fakeTmux{state: stateLine("1", "terminal", idleFP, old, "model: offline", ""), panes: work},
-			answer: "tmux-ai-names",
+			tmux:   fakeTmux{state: stateLine("1", idleLabel, idleFP, old, "model: offline", ""), panes: work},
+			answer: "Naming tmux sessions",
 			asks:   1,
-			writes: []string{"set-option -t $1 -- @label tmux-ai-names ; set-option -t $1 -- @label_fp " + workFP + " ; set-option -t $1 -- @label_at " + at + " ; set-option -u -t $1 @label_err"},
+			writes: []string{"set-option -t $1 -- @label Naming tmux sessions ; set-option -t $1 -- @label_fp " + workFP + " ; set-option -t $1 -- @label_at " + at + " ; set-option -u -t $1 @label_err"},
 		},
 		{
 			name:   "pinned while the model thought",
-			tmux:   fakeTmux{state: stateLine("1", "terminal", idleFP, old, "", ""), pin: "mine", panes: work},
-			answer: "tmux-ai-names",
+			tmux:   fakeTmux{state: stateLine("1", idleLabel, idleFP, old, "", ""), pin: "mine", panes: work},
+			answer: "Naming tmux sessions",
 			asks:   1,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := tc.tmux
-			asks := 0
+			var queries []query
 			d := deps{
 				tmux: f.run,
-				ask: func(query) (string, error) {
-					asks++
+				ask: func(q query) (string, error) {
+					queries = append(queries, q)
 					if tc.failing {
 						return "", errors.New("offline")
 					}
 					return tc.answer, nil
 				},
-				branch: func(string) string { return "" },
+				branch: func(dir string) string { return tc.branches[dir] },
 				lock: func(string) (func(), bool) {
 					return func() {}, !tc.locked
 				},
@@ -344,8 +437,15 @@ func TestRun(t *testing.T) {
 			if (err != nil) != tc.wantErr {
 				t.Errorf("run error = %v, want error %v", err, tc.wantErr)
 			}
-			if asks != tc.asks {
-				t.Errorf("model asked %d times, want %d", asks, tc.asks)
+			if len(queries) != tc.asks {
+				t.Errorf("model asked %d times, want %d", len(queries), tc.asks)
+			}
+			// These sessions list no windows to name: every query is the
+			// label's.
+			for _, q := range queries {
+				if q.system != systemPrompt || q.grammar != labelGrammar || q.tokens != labelTokens || q.cache != "label" || strings.Contains(q.lines, "nvim") {
+					t.Errorf("the label's query has the %q cache, grammar %q, %d tokens and lines %q, want the label's, without programs", q.cache, q.grammar, q.tokens, q.lines)
+				}
 			}
 			if !reflect.DeepEqual(f.writes, tc.writes) {
 				t.Errorf("writes =\n%q\nwant\n%q", f.writes, tc.writes)
@@ -418,7 +518,7 @@ func TestRunModel(t *testing.T) {
 		return i >= 0 && i+1 < len(args) && args[i+1] == value
 	}
 	cacheDir := filepath.Join(dir, "cache")
-	q := query{system: systemPrompt, lines: "3 node front feat/login\n", grammar: labelGrammar, cache: "label"}
+	q := query{system: systemPrompt, lines: "3 front feat/login\n", grammar: labelGrammar, tokens: labelTokens, cache: "label"}
 	got, err := runModel(bin, "model.gguf", cacheDir)(q)
 	if err != nil || got != "login-form-fix" {
 		t.Fatalf("runModel = %q, %v, want login-form-fix", got, err)
@@ -428,6 +528,7 @@ func TestRunModel(t *testing.T) {
 	for _, pair := range [][2]string{
 		{"-m", "model.gguf"},
 		{"--grammar", labelGrammar},
+		{"-n", strconv.Itoa(labelTokens)},
 		{"--temp", "0"},
 		{"-t", strconv.Itoa(min(runtime.NumCPU(), 4))},
 		{"-ub", "31"},
