@@ -1263,14 +1263,15 @@ let
         # thin line under the window list, at full color under the current
         # window, the spaces at its ends included, and dimmed elsewhere, in the
         # color of the session the client is on, and in the bar's grey for one
-        # with none; the first line draws that session's number and AI label,
-        # a short sentence, at the left of the list, the number following the
-        # session as it is renumbered (the labels of 1 and 9 are set by hand;
-        # the others have none). A label takes the room the window list and
-        # the session numbers leave it, at most: in the client's 100 columns,
-        # beside nine session numbers, 1's fits, and 9's is cut at a word and
-        # ends in …, until a session closes and the room grows. The room
-        # depends on the windows' names, so they are named a, b and c: named
+        # with none; the first line draws that session's AI label, a short
+        # sentence, at the left of the list (the labels of 1 and 9 are set by
+        # hand; the others have none). In the client's 100 columns, beside nine
+        # session numbers, 1's label fits left of the centred list; 9's
+        # doesn't, and the list moves right to make room for it, but no more
+        # than the client has: 9's is cut at a word and ends in …, until a
+        # session closes, the room grows and it shows whole, the list still
+        # moved. The room depends on the windows' names, so they are named a,
+        # b and c: named
         # after their program, they are sleep on Linux but coreut on macOS,
         # which names a program after the file run (nixpkgs' sleep is a link
         # to coreutils). A color shows as its place in @colors, - for none or
@@ -1305,7 +1306,7 @@ let
           tmux new-session -d -s 3 sleep 60
           held
           for n in 4 5 6 7 8 9; do tmux new-session -d -s "$n" sleep 60; done
-          tmux set -t =9: @label 'Reading CI logs' \; rename-window -t =9: c
+          tmux set -t =9: @label 'Reading CI logs of the nightly builds' \; rename-window -t =9: c
           held
           # The bar's two lines, as the client draws them: the colors the
           # second is drawn in; then under when its line runs under the
@@ -1317,11 +1318,11 @@ let
           # under the space at each end of it that the line runs under, so the
           # parts of two windows side by side meet; and the rest is dimmed;
           # then centred when the window list is where it would be
-          # centred alone, in the client's 100 columns, whatever stands at its
-          # left; then what the first line draws there, the session's number
-          # and label, in brackets, followed by not white unless all of it is
-          # white, as the current window's number and name. Else the columns
-          # of each, with a - in each column, or the line itself.
+          # centred alone, in the client's 100 columns, or else @ and the
+          # column it starts at; then what the first line draws at its left,
+          # the session's label, in brackets, followed by not white unless all
+          # of it is white, as the current window's number and name. Else the
+          # columns of each, with a - in each column, or the line itself.
           line() {
             ${pkgs.tmux}/bin/tmux -L outer -u capture-pane -e -p -S 0 -E 1 | awk -v p="$palette" -v w=100 '
               BEGIN { n = split(p, c, " "); for (i = 1; i <= n; i++) at[c[i]] = i }
@@ -1432,19 +1433,19 @@ let
             tmux switch-client -c "$client" -t "=$1"
             drawn "$2"
           }
-          on 1 "1 under thin lit1 centred [1 Docs review]"
+          on 1 "1 under thin lit1 centred [Docs review]"
           on 2 "3 under thin lit1 centred []"
-          on 9 "- under thin lit1 centred [9 Reading CI…]"
+          on 9 "- under thin lit1 @63 [Reading CI logs of the nightly…]"
           # The part at full color follows the current window.
           tmux switch-client -c "$client" -t =1 \; select-window -t =1:2
-          drawn "1 under thin lit2 centred [1 Docs review]"
+          drawn "1 under thin lit2 centred [Docs review]"
           # The client, on 9, stays on it as it is renumbered 8, and it takes
           # the color 4 frees.
           tmux switch-client -c "$client" -t =9
           tmux kill-session -t =4
           names "1 2 3 4 5 6 7 8 "
           held
-          drawn "4 under thin lit1 centred [8 Reading CI logs]"
+          drawn "4 under thin lit1 @66 [Reading CI logs of the nightly builds]"
           tmux set -u -t =2: @color \; set -t =3: @color '#000000'
           tmux send-keys -K -c "$client" M-r
           held
@@ -1452,9 +1453,9 @@ let
           tmux kill-server
         ) || true
         colors=$(printf '%s\n' "$colors" | tr '\n' '|')
-        expected='1:1 2:3 3:2 |1:1 2:3 3:2 4:4 5:5 6:6 7:7 8:8 9:- |1 under thin lit1 centred [1 Docs review]|3 under thin lit1 centred []|- under thin lit1 centred [9 Reading CI…]|1 under thin lit2 centred [1 Docs review]|1:1 2:3 3:2 4:5 5:6 6:7 7:8 8:4 |4 under thin lit1 centred [8 Reading CI logs]|1:1 2:2 3:3 4:5 5:6 6:7 7:8 8:4 |'
+        expected='1:1 2:3 3:2 |1:1 2:3 3:2 4:4 5:5 6:6 7:7 8:8 9:- |1 under thin lit1 centred [Docs review]|3 under thin lit1 centred []|- under thin lit1 @63 [Reading CI logs of the nightly…]|1 under thin lit2 centred [Docs review]|1:1 2:3 3:2 4:5 5:6 6:7 7:8 8:4 |4 under thin lit1 @66 [Reading CI logs of the nightly builds]|1:1 2:2 3:3 4:5 5:6 6:7 7:8 8:4 |'
         if [ "$colors" = "$expected" ]; then
-          ok "each session gets a color of its own, kept as the sessions renumber, past eight once one frees, and on M-r if it has none; a thin line under the window list, dimmed but under the current window and the spaces at its ends, is drawn in the client's, and its number and AI label at the list's left, the number following a renumbering and the label cut at a word to the room the list and the session numbers leave it, while the list stays where it is centred alone"
+          ok "each session gets a color of its own, kept as the sessions renumber, past eight once one frees, and on M-r if it has none; a thin line under the window list, dimmed but under the current window and the spaces at its ends, is drawn in the client's, and its AI label at the list's left; the list stays where it is centred alone while the label fits at its left, and moves right, its line with it, as far as a longer label needs and the client has, past which the label is cut at a word"
         else
           fail "the colors of sessions 1 2 3 after closing 2 and opening 3, then of 9 sessions, the bar's second line on a client on 1, 2 and 9 and on 1's window 2, the colors after closing 4 and that line, and the colors after M-r with 2's unset and 3's not in @colors, are '$colors', expected '$expected'"
         fi
@@ -1581,15 +1582,15 @@ let
         esac
 
         # The current session's AI label (packages/tmux-session-name), a short
-        # sentence, shows after its number at the left of the window list, cut
-        # to the room it has (@wsession, which status-left ends in; the color
-        # test above draws it there, whole and cut), and each
-        # window's AI name of one to three words in place of its program:
-        # switching sessions or windows runs the labeller, and M-N pins a typed
-        # label or asks the model again.
+        # sentence, shows at the left of the window list with no number before
+        # it, cut to the room it has (@wsession, which status-left ends in; the
+        # color test above draws it there, whole and cut), and each window's AI
+        # name of one to three words in place of its program: switching
+        # sessions or windows runs the labeller, and M-N pins a typed label or
+        # asks the model again.
         label=$(fresh; ${self}/bin/tmux start-server \; show -gv status-left \; show -gv @wsession \; show -gv window-status-current-format \; show -gv window-status-format \; show-hooks -g \; kill-server 2>/dev/null)$(binding root M-N)
         case "$label" in
-          *"session_name},10}"*"#{E:@wsession}"*"#{session_name} #{s/"*";E:@label_cut}"*"#I #{?@wlabel,#{@wlabel},#W}"*"#I #{?@wlabel,#{@wlabel},#W}"*"client-session-changed[0] run-shell"*tmux-session-name*"session-window-changed[0] run-shell"*tmux-session-name*"@label_pin"*"tmux-session-name -force"*) ok "the bar shows the session's number and AI label and the windows' AI names, refreshed on switches; M-N sets the label" ;;
+          *"session_name},10}"*"#{E:@wsession}"*",9}},#{s/"*";E:@label_cut}  ,}"*"#I #{?@wlabel,#{@wlabel},#W}"*"#I #{?@wlabel,#{@wlabel},#W}"*"client-session-changed[0] run-shell"*tmux-session-name*"session-window-changed[0] run-shell"*tmux-session-name*"@label_pin"*"tmux-session-name -force"*) ok "the bar shows the session's AI label, with no number before it, and the windows' AI names, refreshed on switches; M-N sets the label" ;;
           *) fail "status-left / @wsession label / window formats / label hooks / M-N are '$label'" ;;
         esac
 
