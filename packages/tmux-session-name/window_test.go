@@ -133,7 +133,7 @@ func TestRunWindows(t *testing.T) {
 	root := "@4\t4\thtop\t/\tlaptop\n"
 	app := "@5\t5\tzsh\t/home/u/my-new-web-app\tlaptop\n"
 	fp := func(lines string, branches map[string]string) string {
-		return fingerprint(parsePanes(lines, "/home/u", "laptop", func(dir string) string { return branches[dir] }))
+		return fingerprint(parsePanes(lines, "/home/u", "laptop", func(dir string) string { return branches[dir] }), pane.describe)
 	}
 	feature := map[string]string{"/home/u/terminal": "tmux-names"}
 	for _, tc := range []struct {
@@ -246,10 +246,10 @@ func TestRunWindows(t *testing.T) {
 		{
 			name:    "the session's label first, then the windows",
 			tmux:    fakeTmux{state: stateLine("1", "", "", 0, "", ""), panes: claude, windows: windowLine("@2", "", 0, "", "")},
-			answers: []string{"tmux-window-names", "window-names"},
+			answers: []string{"Naming tmux windows in terminal", "window-names"},
 			asks:    2,
 			writes: []string{
-				"set-option -t $1 -- @label tmux-window-names ; set-option -t $1 -- @label_fp " + fp(claude, nil) + " ; set-option -t $1 -- @label_at " + at,
+				"set-option -t $1 -- @label Naming tmux windows in terminal ; set-option -t $1 -- @label_fp " + fingerprint(parsePanes(claude, "/home/u", "laptop", func(string) string { return "" }), pane.labelLine) + " ; set-option -t $1 -- @label_at " + at,
 				"set-option -w -t @2 -- @wlabel window-names ; set-option -w -t @2 -- @wlabel_fp " + fp(claude, nil) + " ; set-option -w -t @2 -- @wlabel_at " + at,
 			},
 		},
@@ -284,8 +284,8 @@ func TestRunWindows(t *testing.T) {
 				t.Errorf("model asked %d times, want %d", len(queries), tc.asks)
 			}
 			if n := len(queries); n > 0 {
-				if q := queries[n-1]; q.system != windowSystemPrompt || q.grammar != labelGrammar || q.cache != "window" {
-					t.Errorf("the last query has the %q cache and grammar %q, want the window's", q.cache, q.grammar)
+				if q := queries[n-1]; q.system != windowSystemPrompt || q.grammar != nameGrammar || q.tokens != nameTokens || q.cache != "window" {
+					t.Errorf("the last query has the %q cache, grammar %q and %d tokens, want the window's", q.cache, q.grammar, q.tokens)
 				}
 			}
 			if !reflect.DeepEqual(f.writes, tc.writes) {
