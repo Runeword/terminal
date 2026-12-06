@@ -6,8 +6,8 @@
 # claude.bash: what each chord hands `nix run` of the claude flake (whose
 # claude-launch prepares the profile and confines claude, and is tested in
 # the claude repo), the window it opens, which stays open when the launch
-# fails, the reviews, the session tools, which run the flake's programs by
-# store path, and ca.
+# fails, or the pane chord's own shell, the reviews, the session tools, which
+# run the flake's programs by store path, and ca.
 
 # leader-aliases separates a row's fields with a no-break space.
 sep=$(printf '\302\240')
@@ -170,7 +170,9 @@ fi
 # sets that on its own pane before the launch runs, so a detached window,
 # as the restore makes, gets it too, and this shell's own pane stays as it
 # is. A real tmux server, and the stand-in nix, whose launch fails when
-# asked to.
+# asked to. The windows are read once the launches are done, 10 s at most:
+# read a second on, on a machine busy with a smoke run's builds, two were
+# still running.
 export TMUX_TMPDIR=$TMPDIR/tmux
 mkdir -p "$TMUX_TMPDIR"
 @tmux@/bin/tmux -L claude -f /dev/null new-session -d -s s -x 80 -y 24 'sleep 120'
@@ -180,13 +182,40 @@ windows='. @zsh@/.config/shell/functions/claude.bash
   __claude
   __claude_sessions_reopen fail 1 "$HOME" - - - -'
 TMUX="$socket,0,0" PATH="$HOME/stub/bin:@tmux@/bin:$PATH" @zsh@/bin/zsh -f -c "$windows" 2>"$TMPDIR/windows.err"
-sleep 1
-panes=$(@tmux@/bin/tmux -L claude list-panes -a -F '#{pane_dead}:#{pane_dead_status}:#{remain-on-exit}' | sort | tr '\n' ' ')
+settled='0::off 1:3:failed-key 1:3:failed-key '
+for _ in $(seq 100); do
+  panes=$(@tmux@/bin/tmux -L claude list-panes -a -F '#{pane_dead}:#{pane_dead_status}:#{remain-on-exit}' | sort | tr '\n' ' ')
+  [ "$panes" = "$settled" ] && break
+  sleep 0.1
+done
 @tmux@/bin/tmux -L claude kill-server
-if [ "$panes" = "0::off 1:3:failed-key 1:3:failed-key " ]; then
+if [ "$panes" = "$settled" ]; then
   ok "a window whose launch fails stays open for its refusal, detached or not, and one a launch ran in closes"
 else
   fail "the windows the launches ran in are '$panes': $(cat "$TMPDIR/windows.err")"
+fi
+
+# The pane chord (leader clh) starts claude in the shell it was typed in,
+# though that shell is in tmux: the launch runs there, as outside tmux, with
+# claude's arguments, and opens no window.
+@tmux@/bin/tmux -L claude -f /dev/null new-session -d -s s -x 80 -y 24 'sleep 120'
+rm -rf "$HOME/stub/out"
+here='. @zsh@/.config/shell/functions/claude.bash
+  __claude_here --resume x'
+TMUX="$socket,0,0" PATH="$HOME/stub/bin:@tmux@/bin:$PATH" @zsh@/bin/zsh -f -c "$here" 2>"$TMPDIR/here.err"
+windows=$(@tmux@/bin/tmux -L claude list-windows -a | wc -l)
+@tmux@/bin/tmux -L claude kill-server
+if [ "$windows" -eq 1 ] && [ "$(tail -n 2 "$HOME/stub/out/argv" 2>/dev/null | paste -sd' ' -)" = "--resume x" ] &&
+  handed "CLAUDE_CONFIG_DIR=$HOME/.claude-1"; then
+  ok "the pane chord starts claude in the shell it was typed in, in tmux too, with its arguments, and opens no window"
+else
+  fail "the pane chord, in tmux, left $windows window(s) and handed the launch '$(paste -sd' ' - <"$HOME/stub/out/argv" 2>/dev/null)': $(cat "$TMPDIR/here.err")"
+fi
+if @leaderAliases@/bin/leader-aliases @zsh@/.config/shell/leader.conf |
+  awk -F "$sep" '$1 ~ /^clh +$/ && $5 == "__claude_here" && $6 == "run" { found = 1 } END { exit !found }'; then
+  ok "the bundled leader.conf runs __claude_here with clh"
+else
+  fail "the bundled leader.conf does not run __claude_here with clh"
 fi
 
 # The review paid by the API credits (__claude_review) runs claude in
