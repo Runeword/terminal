@@ -51,10 +51,10 @@ while :; do
   # that ends them. In the background, waited for: the shell runs a trap only
   # once the command it waits on ends, and wait ends as a hangup comes, which
   # the wait-for doesn't.
-  # A draw took five tmux calls, a stack.sh sync among them, ~50 ms, and set
-  # an option, @stack_armed, which redraws every client: a header showed a
-  # switch ~60 ms after the key, ~110 ms with four stacks, each header drawing
-  # for it.
+  # A draw took a stack.sh sync and five tmux calls, two of them sync's, ~50
+  # ms, and set an option, @stack_armed, which redraws every client: a header
+  # showed a switch ~60 ms after the key, ~110 ms with four stacks, each
+  # header drawing for it, where it now takes ~25 and ~45 ms.
   tmux display -p -t "$self" '#{@stack_members}|#{@stack_open}|#{pane_height}|#{window_zoomed_flag}|#{@stack_working}|#{@color}' \; \
     list-panes -a -F '#{pane_id}|#{pane_active}|#{?#{E:@claude_working_pane},1,}|#{E:@stack_title_format}' \; \
     display -p . \; wait-for stacks >"$tmp/reads" &
