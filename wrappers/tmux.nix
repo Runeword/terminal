@@ -753,9 +753,11 @@ let
 
         # A Claude working in a stack's folded pane, away in the stacks
         # session, keeps its window's * (@claude_working), which the header
-        # gives it in @stack_working, and loses it once idle. The stand-in
-        # claude runs as in the working-mark test below; stack.sh stacks its
-        # pane as Alt+Shift+Z does, from run-shell.
+        # gives it in @stack_working, and loses it once idle; for as long, the
+        # header marks the pane's title with a * of its own, in the session's
+        # colour (session 1's, the first of @colors): marked, or plain once
+        # idle. The stand-in claude runs as in the working-mark test below;
+        # stack.sh stacks its pane as Alt+Shift+Z does, from run-shell.
         folded=$(
           PATH=${self}/bin:$PATH
           fresh
@@ -772,20 +774,32 @@ let
             done
             "$@"
           }
+          esc=$(printf '\033')
+          mark() {
+            h=$(tmux list-panes -t =1:w -F '#{?@stack_members,#{pane_id},}' | grep .)
+            l=$(tmux -u capture-pane -e -p -t "$h" | grep Docs)
+            case $l in
+              *"Docs$esc[38;2;144;183;255m* "*) echo marked ;;
+              *"Docs "*) echo plain ;;
+              *) printf '%s\n' "$l" | sed "s/$esc/^[/g" ;;
+            esac
+          }
           claude=$(tmux display -p -t =1:w '#{pane_id}')
           tmux run-shell "sh \$PERMEANCE_TREE/.config/tmux/scripts/stack.sh toggle $claude '''"
           until_ stacks tmux display -p -t "$claude" '#{session_name}'
           tmux -u select-pane -t "$claude" -T '◐ Docs'
           until_ '*' tmux display -p -t =1:w '#{E:@claude_working}'
+          until_ marked mark
           tmux -u select-pane -t "$claude" -T '✳ Docs'
           until_ "" tmux display -p -t =1:w '#{E:@claude_working}'
+          until_ plain mark
           tmux kill-server
         ) || true
         folded=$(printf '%s\n' "$folded" | tr '\n' ';')
-        if [ "$folded" = "stacks;*;" ]; then
-          ok "a Claude working in a stack's folded pane keeps its window's working mark"
+        if [ "$folded" = "stacks;*;marked;;plain;" ]; then
+          ok "a Claude working in a stack's folded pane keeps its window's working mark, and its title in the header gets a * in the session's colour, both gone once it is idle"
         else
-          fail "a stacked claude folded, then working, then idle, left '$folded', expected 'stacks;*;' (the last, idle, prints nothing)"
+          fail "a stacked claude folded, then working, then idle, left '$folded', expected 'stacks;*;marked;;plain;' (the window's mark, idle, is the empty one)"
         fi
 
         # The session keys leave the stacks session out (tmux.sh,
@@ -1593,6 +1607,44 @@ let
           *"session_name},10}"*"#{E:@wsession}"*",9}},#{s/"*";E:@label_cut}  ,}"*"#I #{?@wlabel,#{@wlabel},#W}"*"#I #{?@wlabel,#{@wlabel},#W}"*"client-session-changed[0] run-shell"*tmux-session-name*"session-window-changed[0] run-shell"*tmux-session-name*"@label_pin"*"tmux-session-name -force"*) ok "the bar shows the session's AI label, with no number before it, and the windows' AI names, refreshed on switches; M-N sets the label" ;;
           *) fail "status-left / @wsession label / window formats / label hooks / M-N are '$label'" ;;
         esac
+
+        # Claude asks the terminal whether it shows images with a Kitty
+        # graphics query, an APC string, which tmux takes for a title. The
+        # query leaves the pane's title as it was: the title before it, which
+        # a pane sets here by OSC 2 as claude does, in the same write as the
+        # query or a second before it; or the host name, tmux's own, in a pane
+        # that had none. A title right after the query stays, as does one that
+        # starts with a G. Each pane prints done last, so that once done shows,
+        # tmux has read all it wrote. The windows are made once the session is
+        # up, as claude's are: a title tmux reads while it runs a hook's
+        # commands, as it does making a session, runs no hook, and stays.
+        kitty=$(
+          PATH=${self}/bin:$PATH
+          fresh
+          q="printf '\033_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\033\\\\'"
+          title() { printf '%s' "printf '\033]2;$1\033\\\\'"; }
+          tmux start-server \; set -g default-shell "$(command -v sh)" \; new-session -d -s 1 -n base 'sleep 60'
+          tmux new-window -d -t =1: -n a "$(title Docs); $q; echo done; sleep 60"
+          tmux new-window -d -t =1: -n b "$q; echo done; sleep 60"
+          tmux new-window -d -t =1: -n c "$q; $(title Notes); echo done; sleep 60"
+          tmux new-window -d -t =1: -n d "$(title Docs); sleep 1; $q; echo done; sleep 60"
+          for w in a b c d; do
+            for _ in $(seq 50); do
+              tmux capture-pane -p -t "=1:$w" | grep -q done && break
+              sleep 0.1
+            done
+          done
+          tmux display -p -t =1:a '#{pane_title}' \; display -p -t =1:b '#{==:#{pane_title},#{host}}' \; \
+            display -p -t =1:c '#{pane_title}' \; display -p -t =1:d '#{pane_title}' \; \
+            select-pane -t =1:a -T 'Git status' \; display -p -t =1:a '#{pane_title}'
+          tmux kill-server
+        ) || true
+        kitty=$(printf '%s\n' "$kitty" | tr '\n' ';')
+        if [ "$kitty" = "Docs;1;Notes;Docs;Git status;" ]; then
+          ok "a Kitty graphics query, which tmux takes for a title, leaves the pane's title as it was, or tmux's own; a title after it, or one starting with a G, stays"
+        else
+          fail "the titles of a pane that set Docs then sent a Kitty graphics query at once, of one that sent the query alone (1 for the host name), of one that sent it then set Notes, of one that set Docs then sent it a second on, then of the first once titled 'Git status', are '$kitty', expected 'Docs;1;Notes;Docs;Git status;'"
+        fi
 
         # A window whose Claude is working, its title "◐ <topic>" or
         # "◑ <topic>" (the two frames of its spinner) rather than
