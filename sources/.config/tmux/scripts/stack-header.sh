@@ -14,14 +14,14 @@
 # is a working Claude, which the window list marks. A working Claude's title
 # gets a * after it, in the session's colour, as a window's name does in the
 # window list; it doesn't breathe as that one does: the header draws only when
-# a hook signals, and frames of its own couldn't keep step with the bar's,
+# its event comes, and frames of its own couldn't keep step with the bar's,
 # which tmux times on a clock a script can't read. A title is
-# @stack_title_format. The header reads
-# the stack in the tmux call that starts its wait for a hook to signal the
-# stacks channel (a title, a layout or the focus changed, a pane exited),
-# draws it, and reads it again once a hook signals; a stack the read finds out
-# of line with its panes goes to stack.sh sync first, which brings it in line,
-# and may end it, and this pane with it.
+# @stack_title_format. The header reads the stack in the tmux call that
+# starts its wait for its event, @stack<its pane id>, which tmux's hooks and
+# stack.sh's steps fire for a change to its stack (a title, a layout or the
+# focus changed, a pane exited), draws it, and reads it again once the event
+# comes; a stack the read finds out of line with its panes goes to stack.sh
+# sync first, which brings it in line, and may end it, and this pane with it.
 dir=${0%/*}
 self=$TMUX_PANE
 open='' tmp=''
@@ -36,23 +36,25 @@ printf '\033[?25l\033[?7l'
 synced=''
 while :; do
   # One tmux call reads the stack, this pane's height, its session's colour
-  # and every pane's title, then waits for the next signal. tmux runs a call's
-  # commands in one go, with no hook between them, so a change after the read
-  # signals a wait that has started: wait-for -S marks a channel no one waits
-  # on, and a second signal unmarks it, so a wait started once the header had
-  # drawn would miss two changes that came while it drew (a split-window and
-  # a select-pane, say), and leave it drawn as before. tmux sends the reads
-  # through the fifo as it holds the call for the wait, up to the line "."
-  # that ends them. In the background, waited for: the shell runs a trap only
-  # once the command it waits on ends, and wait ends as a hangup comes, which
-  # the wait-for doesn't.
+  # and every pane's title, then waits for the header's event. tmux runs a
+  # call's commands in one go, with no hook between them, so a change after
+  # the read fires the event for a wait that has started; tmux keeps no event
+  # that no one waits for, so a wait started once the header had drawn would
+  # miss a change that came while it drew (a split-window and a select-pane,
+  # say), and leave it drawn as before. tmux sends the reads through the fifo
+  # as it holds the call for the wait, up to the line "." that ends them. In
+  # the background, waited for: the shell runs a trap only once the command
+  # it waits on ends, and wait ends as a hangup comes, which the wait-for
+  # doesn't.
   # A draw took a stack.sh sync and five tmux calls, two of them sync's, ~50
   # ms, and set an option, @stack_armed, which redraws every client: a header
   # showed a switch ~60 ms after the key, ~110 ms with four stacks, each
-  # header drawing for it, where it now takes ~25 and ~45 ms.
+  # header drawing for it; it now takes ~15 ms, ~20 with four stacks and ~25
+  # with eight, one header drawing once (in a sandbox where a process takes
+  # ~5 ms to start).
   tmux display -p -t "$self" '#{@stack_members}|#{@stack_open}|#{pane_height}|#{window_zoomed_flag}|#{@stack_working}|#{@color}' \; \
     list-panes -a -F '#{pane_id}|#{pane_active}|#{?#{E:@claude_working_pane},1,}|#{E:@stack_title_format}' \; \
-    display -p . \; wait-for stacks >"$tmp/reads" &
+    display -p . \; wait-for -E "@stack$self" >"$tmp/reads" &
   waiter=$!
   out=$(awk -F '|' -v text='\033[38;2;122;124;158m' -v white='\033[38;2;255;255;255m' '
       # #rrggbb as r;g;b.
@@ -136,7 +138,7 @@ while :; do
         # last on, while the pane still has them: an erase from the last line
         # would take the cell under the cursor, the last of that line.
         if (rows < height) printf "\033[%d;1H\033[J", rows + 1
-        printf "\n%s\n%s\n%s\n%s\n", working, was, open, unsynced ? 1 : ""
+        printf "\n%s\n%s\n%s\n%s\n%s|%s|%s|%s\n", working, was, open, unsynced ? 1 : "", members, open, height, zoomed
       }' <"$tmp/reads") || exit 0
   {
     IFS= read -r draw
@@ -144,16 +146,20 @@ while :; do
     IFS= read -r working
     IFS= read -r open
     IFS= read -r unsynced
+    IFS= read -r state
   } <<EOF
 $out
 EOF
   # A stack out of line goes to stack.sh sync and is read again at once, its
-  # wait given up, since what sync changes need not signal; once, so that a
-  # stack sync leaves as it is gets drawn all the same.
-  if [ "$unsynced" ] && [ -z "$synced" ]; then
+  # wait given up, since what sync changes need not fire an event; and again
+  # only if it changed since that sync began, so that a stack sync leaves as
+  # it is gets drawn all the same. A change made while sync ran, a key
+  # pressed then, fired an event no one waited for, which tmux dropped: the
+  # read that follows is all that sees it.
+  if [ "$unsynced" ] && [ "$state" != "$synced" ]; then
     kill "$waiter" 2>/dev/null
     wait "$waiter"
-    synced=1
+    synced=$state
     sh "$dir/stack.sh" sync "$self"
     continue
   fi
