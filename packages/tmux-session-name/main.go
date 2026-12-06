@@ -1,10 +1,10 @@
-// Command tmux-session-name labels a tmux session with a few words on what its
-// windows are doing, which tmux.conf's status-left shows for the current
-// session, after the session numbers, and names each of its windows with one
-// to three words, which the window list shows. A local model, Qwen3.5 2B run by
-// llama.cpp, names them from each pane's program, folder, git branch and
-// title, never from what is on screen, and only when those change. Nothing
-// leaves the machine.
+// Command tmux-session-name labels a tmux session with a short sentence on
+// what its windows and panes are about, which tmux.conf's status-left shows
+// for the current session, after the session numbers, and names each of its
+// windows with one to three words, which the window list shows. A local model,
+// Qwen3.5 2B run by llama.cpp, writes them from each pane's folder, git branch
+// and title, and a window's name from its panes' programs too, never from what
+// is on screen, and only when those change. Nothing leaves the machine.
 //
 // tmux.conf runs it in the background from the client-session-changed and
 // session-window-changed hooks, and M-N runs it with -force after storing what
@@ -31,8 +31,8 @@
 // memory (about 2 GB) only for the few seconds it runs, one call at a time.
 // The call loads a prompt cache of its system message, which the first call
 // makes under the user's cache directory, and reads only the pane lines. A
-// GBNF grammar holds its answer to the shape labels and names share, and
-// sanitize checks it again before tmux sees it.
+// GBNF grammar holds its answer to the shape of a label or of a name, and
+// cleanLabel or sanitize checks it again before tmux sees it.
 package main
 
 import (
@@ -135,10 +135,12 @@ func parseWindows(out string) []windowState {
 }
 
 // query is one question for the model: its system message, the pane lines it
-// is about, the GBNF grammar that holds the answer to its shape, and the name
-// of the prompt cache that holds the system message.
+// is about, the GBNF grammar that holds the answer to its shape and the most
+// tokens the answer may take, and the name of the prompt cache that holds the
+// system message.
 type query struct {
 	system, lines, grammar, cache string
+	tokens                        int
 }
 
 // deps are run's effects, replaced in tests.
@@ -169,7 +171,7 @@ func run(id string, force bool, d deps) error {
 	}
 	// A typed label needs no model: it shows at once, even while another run
 	// holds the lock.
-	pin := sanitize(st.pin)
+	pin := cleanLabel(st.pin)
 	if pin != "" {
 		if err = write(d, id, st, pin, st.fp, st.at, ""); err != nil {
 			return err
@@ -194,19 +196,21 @@ func run(id string, force bool, d deps) error {
 // labelSession updates the label of session id, whose state is st, from its
 // panes.
 func labelSession(id string, force bool, st state, panes []pane, d deps) error {
-	fp := fingerprint(panes)
+	fp := fingerprint(panes, pane.labelLine)
 	if !force && fp == st.fp && st.label != "" {
 		return nil
 	}
-	if label, ok := idleLabel(panes); ok {
-		return write(d, id, st, label, fp, st.at, "")
+	if plain(panes) {
+		if label, ok := plainLabel(panes); ok {
+			return write(d, id, st, label, fp, st.at, "")
+		}
 	}
 	if !force && d.now.Sub(time.Unix(st.at, 0)) < cooldown {
 		return nil
 	}
 	at := d.now.Unix()
-	reply, err := d.ask(query{system: systemPrompt, lines: prompt(panes), grammar: labelGrammar, cache: "label"})
-	label := sanitize(reply)
+	reply, err := d.ask(query{system: systemPrompt, lines: prompt(panes), grammar: labelGrammar, tokens: labelTokens, cache: "label"})
+	label := trimDangling(cleanLabel(reply))
 	if err == nil && label == "" {
 		err = fmt.Errorf("no label in the answer %q", reply)
 	}
@@ -219,7 +223,7 @@ func labelSession(id string, force bool, st state, panes []pane, d deps) error {
 	}
 	// A label typed with M-N while the model was thinking wins.
 	pin, err := d.tmux("display-message", "-p", "-t", id, "#{@label_pin}")
-	if err != nil || sanitize(pin) != "" {
+	if err != nil || cleanLabel(pin) != "" {
 		return nil
 	}
 	return write(d, id, st, label, fp, at, "")
@@ -249,7 +253,7 @@ func nameWindow(w windowState, panes []pane, d deps) error {
 	if len(panes) == 0 {
 		return nil // opened after list-panes ran
 	}
-	fp := fingerprint(panes)
+	fp := fingerprint(panes, pane.describe)
 	if fp == w.fp {
 		return nil
 	}
@@ -262,7 +266,7 @@ func nameWindow(w windowState, panes []pane, d deps) error {
 		return nil
 	}
 	at := d.now.Unix()
-	reply, err := d.ask(query{system: windowSystemPrompt, lines: windowLines(panes), grammar: labelGrammar, cache: "window"})
+	reply, err := d.ask(query{system: windowSystemPrompt, lines: windowLines(panes), grammar: nameGrammar, tokens: nameTokens, cache: "window"})
 	if err == nil && sanitize(reply) == "" {
 		err = fmt.Errorf("no name in the answer %q", reply)
 	}
@@ -384,7 +388,7 @@ func runModel(bin, model, cacheDir string) func(query) (string, error) {
 		})
 		args := []string{
 			"-m", model, "-no-cnv", "-p", chatPrompt(q.system, q.lines),
-			"--grammar", q.grammar, "-n", "12", "--temp", "0",
+			"--grammar", q.grammar, "-n", strconv.Itoa(q.tokens), "--temp", "0",
 			"-c", "1024", "-t", threads, "-ub", "31",
 			"--no-display-prompt", "--no-warmup",
 		}
