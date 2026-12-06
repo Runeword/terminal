@@ -15,8 +15,10 @@
 #   @stack_open     the one open in the window, right under the header
 #   @stack_working  1 while a folded pane is a working Claude, which the window
 #                   list marks (@claude_working)
-# Each member names its header in @stack_head. Each step signals the stacks
-# channel, on which the headers wait to redraw (wait-for). The steps:
+# Each member names its header in @stack_head. A step fires the event of the
+# header whose stack it changed, @stack<header> (set-hook -E), which that
+# header waits for to draw again (wait-for -E); tmux's hooks wake the headers
+# that a layout or focus change touches (tmux.conf). The steps:
 #   toggle <pane> <client>    stack the pane's column, or unstack its stack
 #   below <pane>              open a new pane under the pane (M-h): into its
 #                             stack, or into a new one with it from a pane
@@ -157,7 +159,8 @@ EOF
     # header, split off, is the window's active pane until the open pane is
     # selected, and so what the window's id names for a pane option, and
     # what the P loop finds for its id. A call that fails takes the new pane
-    # back.
+    # back. The header, started in that call, first reads the stack once the
+    # call is done, and so needs no event.
     new=$(fresh "$session" "$index") || return 0
     active='#{P:#{?pane_active,#{pane_id},}}'
     tmux resize-window -t "$new" -x "$width" -y "$((height - 3))" \; \
@@ -165,7 +168,7 @@ EOF
       set -p -t "$window" @stack_members "$pane $new" \; set -p -t "$window" @stack_open "$new" \; \
       set -w -t "$window" pane-border-indicators off \; set -Fp -t "$pane" @stack_head "$active" \; \
       swap-pane -d -s "$new" -t "$pane" \; set -Fp -t "$new" @stack_head "$active" \; \
-      select-pane -t "$new" \; wait-for -S stacks || tmux kill-pane -t "$new"
+      select-pane -t "$new" || tmux kill-pane -t "$new"
     return 0
   elif [ "$below" ]; then
     # A column Alt+Shift+Z unstacked, or a floating pane, which is in none:
@@ -188,7 +191,7 @@ EOF
   for m in $members; do
     [ "$m" = "$open" ] || park "$m"
   done
-  tmux resize-pane -t "$head" -y "$rows" \; select-pane -t "$open" \; wait-for -S stacks
+  tmux resize-pane -t "$head" -y "$rows" \; select-pane -t "$open" \; set-hook -E "@stack$head"
 }
 
 unstack() {
@@ -211,7 +214,7 @@ unstack() {
   for m in $below; do tmux join-pane -d -v -l 1 -s "$m" -t "$open"; done
   for m in $members; do tmux set -pu -t "$m" @stack_head 2>/dev/null; done
   borders "$window" "$head"
-  tmux kill-pane -t "$head" \; select-layout -E -t "$open" \; select-pane -t "$open" \; wait-for -S stacks
+  tmux kill-pane -t "$head" \; select-layout -E -t "$open" \; select-pane -t "$open"
 }
 
 toggle() {
@@ -259,7 +262,7 @@ EOF
   tmux resize-pane -t "$head" -y "$#" \; resize-window -t "$new" -x "$width" -y "$((height - 1))" \; \
     swap-pane -d -s "$new" -t "$open" \; set -p -t "$new" @stack_head "$head" \; \
     set -p -t "$head" @stack_members "$*" \; set -p -t "$head" @stack_open "$new" \; \
-    select-pane -t "$new" \; wait-for -S stacks || tmux kill-pane -t "$new"
+    select-pane -t "$new" \; set-hook -E "@stack$head" || tmux kill-pane -t "$new"
 }
 
 # The last pane of a stack back in the column, under the header, which goes.
@@ -274,7 +277,7 @@ dissolve() {
   fi
   borders "$window" "$head"
   rm -rf "$lockdir"
-  tmux wait-for -S stacks \; kill-pane -t "$head"
+  tmux kill-pane -t "$head"
 }
 
 sync() {
