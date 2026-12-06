@@ -181,7 +181,7 @@ let
     };
     passthru.tests.smoke = permeance.tests.mkSmoke {
       name = "tmux";
-      description = "Verify tmux config loads without errors, uses the zsh wrapper, enables resurrect pane-content capture, turns passthrough off, copies through copy-dedent.sh, one paste buffer per copy without the indentation its lines share on screen, opens the link under the copy-mode cursor on Ctrl+Enter, opens the pane below on Alt+H, into a stack unless its column holds panes side by side, from a zoomed pane too, goes to the next and previous pane on Ctrl+Tab and Ctrl+Shift+Tab, through a stack's panes in tmux alone, waiting on no lock, as a click on a header's title and M-w/M-W in a stack do, and resizes no pane as it switches, stacks a column's panes on Alt+Shift+Z, the focused one open under a list of the stack's titles, its own last, the others back round the stack, the next pane's right above it, each led by its pane's number in the stack, which a click opens, the border under the list in the focus colour and no empty row at the window's bottom, the folded panes waiting in a session of their own that the session keys leave out, the list drawn again for every change, two that come while it draws included, and unstacks them again, a header that goes after its stack was taken apart leaving the window's panes as they are, takes none of zsh's default keys but those it means to, reorders windows by dragging their status-bar name, renders sessions sorted-by-number so they can be dragged to reorder too, picks the nearer name when a click on the bar falls between two, keeps M-t's window after the current one in a full session by pushing the session's last window into a new session next to it, moves a window to another session without leaving a gap in the window numbers of the one it left, closes the session numbers up to 1..N even from a session 0, gives each session a color of its own, which a thin line under the window list is drawn in, dimmed but under the current window and the spaces at its ends, shows the current session's number and AI label at the left of the window list, which stays centred as if alone, goes to the next and previous session by number and lands a client whose session closes on the one before it by number, shows each window's AI name of one to three words in place of its program, the names and the session's label made on session and window switches, the label also set with M-N, marks the windows and sessions whose Claude is working, each mark breathing in its session's color, the current window's and your session's too, and tells tmux that Alacritty takes synchronized updates";
+      description = "Verify tmux config loads without errors, uses the zsh wrapper, enables resurrect pane-content capture, turns passthrough off, copies through copy-dedent.sh, one paste buffer per copy without the indentation its lines share on screen, opens the link under the copy-mode cursor on Ctrl+Enter, opens the pane below on Alt+H, into a stack unless its column holds panes side by side, from a zoomed pane too, goes to the next and previous pane on Ctrl+Tab and Ctrl+Shift+Tab, through a stack's panes in tmux alone, waiting on no lock, as a click on a header's title and M-w/M-W in a stack do, and resizes no pane as it switches, stacks a column's panes on Alt+Shift+Z, the focused one open under a list of the stack's titles, its own last, the others back round the stack, the next pane's right above it, each led by its pane's number in the stack, which a click opens, the border under the list in the focus colour and no empty row at the window's bottom, the folded panes waiting in a session of their own that the session keys leave out, the list drawn again for every change, two that come while it draws included, and unstacks them again, a header that goes after its stack was taken apart leaving the window's panes as they are, takes none of zsh's default keys but those it means to, reorders windows by dragging their status-bar name, renders sessions sorted-by-number so they can be dragged to reorder too, picks the nearer name when a click on the bar falls between two, keeps M-t's window after the current one in a full session by pushing the session's last window into a new session next to it, moves a window to another session without leaving a gap in the window numbers of the one it left, closes the session numbers up to 1..N even from a session 0, gives each session a color of its own, which a thin line under the window list is drawn in, dimmed but under the current window and the spaces at its ends, shows the current session's AI label three spaces after the session numbers, the window list staying centred as if alone, goes to the next and previous session by number and lands a client whose session closes on the one before it by number, shows each window's AI name of one to three words in place of its program, the names and the session's label made on session and window switches, the label also set with M-N, marks the windows and sessions whose Claude is working, each mark breathing in its session's color, the current window's and your session's too, and tells tmux that Alacritty takes synchronized updates";
       script = ''
         # Each $(…) below runs its tmux server in a socket directory of its
         # own (fresh): kill-server returns before the server has exited, and a
@@ -1287,9 +1287,10 @@ let
         # window, the spaces at its ends included, and dimmed elsewhere, in the
         # color of the session the client is on, and in the bar's grey for one
         # with none; the first line draws that session's AI label, a short
-        # sentence, at the left of the list (the labels of 1 and 9 are set by
-        # hand; the others have none). In the client's 100 columns, beside nine
-        # session numbers, 1's label fits left of the centred list; 9's
+        # sentence, three spaces after the session numbers (the labels of 1
+        # and 9 are set by hand; the others have none). In the client's 100
+        # columns, beside nine session numbers, 1's label fits left of the
+        # centred list, spaces filling the room between the two; 9's
         # doesn't, and the list moves right to make room for it, but no more
         # than the client has: 9's is cut at a word and ends in …, until a
         # session closes, the room grows and it shows whole, the list still
@@ -1342,10 +1343,13 @@ let
           # parts of two windows side by side meet; and the rest is dimmed;
           # then centred when the window list is where it would be
           # centred alone, in the client's 100 columns, or else @ and the
-          # column it starts at; then what the first line draws at its left,
-          # the session's label, in brackets, followed by not white unless all
-          # of it is white, as the current window's number and name. Else the
-          # columns of each, with a - in each column, or the line itself.
+          # column it starts at; then, when the session has a label, left
+          # when it starts three spaces after the session numbers, or else +
+          # and the spaces between them; then what the first line draws at
+          # the list's left, the session's label, in brackets, followed by not
+          # white unless all of it is white, as the current window's number
+          # and name. Else the columns of each, with a - in each column, or
+          # the line itself.
           line() {
             ${pkgs.tmux}/bin/tmux -L outer -u capture-pane -e -p -S 0 -E 1 | awk -v p="$palette" -v w=100 '
               BEGIN { n = split(p, c, " "); for (i = 1; i <= n; i++) at[c[i]] = i }
@@ -1440,7 +1444,9 @@ let
                 sub(/ +$/, "", under)
                 sub(/ +$/, "", lit)
                 for (i = 1; i <= n1; i++) drawn = drawn c1[i]
-                print seen " " (under == bar ? "under" : bar "|" under) " " (thin ? "thin" : drawn) " " (lit == part ? "lit" c0[index(cur, "-")] : part "|" lit) " " (centred ? "centred" : "@" ws) " [" label (nonwhite ? " not white" : "") "]"
+                # The spaces between the session numbers and the label.
+                gap = rs[2] - re[1] - 1
+                print seen " " (under == bar ? "under" : bar "|" under) " " (thin ? "thin" : drawn) " " (lit == part ? "lit" c0[index(cur, "-")] : part "|" lit) " " (centred ? "centred" : "@" ws) (n > 2 ? (gap == 3 ? " left" : " +" gap) : "") " [" label (nonwhite ? " not white" : "") "]"
               }'
           }
           # drawn <want>: wait up to 5 s for the bar to be drawn as <want>.
@@ -1456,19 +1462,19 @@ let
             tmux switch-client -c "$client" -t "=$1"
             drawn "$2"
           }
-          on 1 "1 under thin lit1 centred [Docs review]"
+          on 1 "1 under thin lit1 centred left [Docs review]"
           on 2 "3 under thin lit1 centred []"
-          on 9 "- under thin lit1 @63 [Reading CI logs of the nightly…]"
+          on 9 "- under thin lit1 @63 left [Reading CI logs of the nightly…]"
           # The part at full color follows the current window.
           tmux switch-client -c "$client" -t =1 \; select-window -t =1:2
-          drawn "1 under thin lit2 centred [Docs review]"
+          drawn "1 under thin lit2 centred left [Docs review]"
           # The client, on 9, stays on it as it is renumbered 8, and it takes
           # the color 4 frees.
           tmux switch-client -c "$client" -t =9
           tmux kill-session -t =4
           names "1 2 3 4 5 6 7 8 "
           held
-          drawn "4 under thin lit1 @66 [Reading CI logs of the nightly builds]"
+          drawn "4 under thin lit1 @66 left [Reading CI logs of the nightly builds]"
           tmux set -u -t =2: @color \; set -t =3: @color '#000000'
           tmux send-keys -K -c "$client" M-r
           held
@@ -1476,9 +1482,9 @@ let
           tmux kill-server
         ) || true
         colors=$(printf '%s\n' "$colors" | tr '\n' '|')
-        expected='1:1 2:3 3:2 |1:1 2:3 3:2 4:4 5:5 6:6 7:7 8:8 9:- |1 under thin lit1 centred [Docs review]|3 under thin lit1 centred []|- under thin lit1 @63 [Reading CI logs of the nightly…]|1 under thin lit2 centred [Docs review]|1:1 2:3 3:2 4:5 5:6 6:7 7:8 8:4 |4 under thin lit1 @66 [Reading CI logs of the nightly builds]|1:1 2:2 3:3 4:5 5:6 6:7 7:8 8:4 |'
+        expected='1:1 2:3 3:2 |1:1 2:3 3:2 4:4 5:5 6:6 7:7 8:8 9:- |1 under thin lit1 centred left [Docs review]|3 under thin lit1 centred []|- under thin lit1 @63 left [Reading CI logs of the nightly…]|1 under thin lit2 centred left [Docs review]|1:1 2:3 3:2 4:5 5:6 6:7 7:8 8:4 |4 under thin lit1 @66 left [Reading CI logs of the nightly builds]|1:1 2:2 3:3 4:5 5:6 6:7 7:8 8:4 |'
         if [ "$colors" = "$expected" ]; then
-          ok "each session gets a color of its own, kept as the sessions renumber, past eight once one frees, and on M-r if it has none; a thin line under the window list, dimmed but under the current window and the spaces at its ends, is drawn in the client's, and its AI label at the list's left; the list stays where it is centred alone while the label fits at its left, and moves right, its line with it, as far as a longer label needs and the client has, past which the label is cut at a word"
+          ok "each session gets a color of its own, kept as the sessions renumber, past eight once one frees, and on M-r if it has none; a thin line under the window list, dimmed but under the current window and the spaces at its ends, is drawn in the client's, and its AI label three spaces after the session numbers; the list stays where it is centred alone while the label fits at its left, and moves right, its line with it, as far as a longer label needs and the client has, past which the label is cut at a word"
         else
           fail "the colors of sessions 1 2 3 after closing 2 and opening 3, then of 9 sessions, the bar's second line on a client on 1, 2 and 9 and on 1's window 2, the colors after closing 4 and that line, and the colors after M-r with 2's unset and 3's not in @colors, are '$colors', expected '$expected'"
         fi
@@ -1605,15 +1611,16 @@ let
         esac
 
         # The current session's AI label (packages/tmux-session-name), a short
-        # sentence, shows at the left of the window list with no number before
-        # it, cut to the room it has (@wsession, which status-left ends in; the
+        # sentence, shows after the session numbers with no number before it,
+        # spaces after it up to the centred list, cut to the room it has
+        # (@wsession, which status-left ends in, padded to @label_pad; the
         # color test above draws it there, whole and cut), and each window's AI
         # name of one to three words in place of its program: switching
         # sessions or windows runs the labeller, and M-N pins a typed label or
         # asks the model again.
         label=$(fresh; ${self}/bin/tmux start-server \; show -gv status-left \; show -gv @wsession \; show -gv window-status-current-format \; show -gv window-status-format \; show-hooks -g \; kill-server 2>/dev/null)$(binding root M-N)
         case "$label" in
-          *"session_name},10}"*"#{E:@wsession}"*",9}},#{s/"*";E:@label_cut}  ,}"*"#I #{?@wlabel,#{@wlabel},#W}"*"#I #{?@wlabel,#{@wlabel},#W}"*"client-session-changed[0] run-shell"*tmux-session-name*"session-window-changed[0] run-shell"*tmux-session-name*"@label_pin"*"tmux-session-name -force"*) ok "the bar shows the session's AI label, with no number before it, and the windows' AI names, refreshed on switches; M-N sets the label" ;;
+          *"session_name},10}"*"#{E:@wsession}"*",9}},#{p/#{E:@label_pad}/;s/"*";E:@label_cut}  ,}"*"#I #{?@wlabel,#{@wlabel},#W}"*"#I #{?@wlabel,#{@wlabel},#W}"*"client-session-changed[0] run-shell"*tmux-session-name*"session-window-changed[0] run-shell"*tmux-session-name*"@label_pin"*"tmux-session-name -force"*) ok "the bar shows the session's AI label, with no number before it, and the windows' AI names, refreshed on switches; M-N sets the label" ;;
           *) fail "status-left / @wsession label / window formats / label hooks / M-N are '$label'" ;;
         esac
 
