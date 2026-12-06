@@ -64,7 +64,7 @@ func plain(panes []pane) bool {
 }
 
 // folderLabel names the panes after the folder they share when the whole of
-// its name makes a window's name (one word cut to maxLabel, or up to 3 that
+// its name makes a window's name (one word cut to maxName, or up to 3 that
 // fit), "home" for ~, and with "" when it has none, such as /: the window list
 // then shows the program. ok is false when the panes are in different
 // folders, or the name has more words, for the model to pick from.
@@ -115,7 +115,7 @@ func windowLines(panes []pane) string {
 		if len(lines) == maxPromptPanes {
 			break
 		}
-		if line := p.describe(false); !slices.Contains(lines, line) {
+		if line := p.describe(); !slices.Contains(lines, line) {
 			lines = append(lines, line)
 		}
 	}
