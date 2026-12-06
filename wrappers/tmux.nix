@@ -181,7 +181,7 @@ let
     };
     passthru.tests.smoke = permeance.tests.mkSmoke {
       name = "tmux";
-      description = "Verify tmux config loads without errors, uses the zsh wrapper, enables resurrect pane-content capture, turns passthrough off, copies through copy-dedent.sh, one paste buffer per copy without the indentation its lines share on screen, opens the link under the copy-mode cursor on Ctrl+Enter, opens the pane below on Alt+H, into a stack unless its column holds panes side by side, from a zoomed pane too, goes to the next and previous pane on Ctrl+Tab and Ctrl+Shift+Tab, through a stack's panes in tmux alone, waiting on no lock, as a click on a header's title and M-w/M-W in a stack do, and resizes no pane as it switches, stacks a column's panes on Alt+Shift+Z, the focused one open under a list of the stack's titles, its own last, the others back round the stack, the next pane's right above it, each led by its pane's number in the stack, which a click opens, the border under the list in the focus colour and no empty row at the window's bottom, the folded panes waiting in a session of their own that the session keys leave out, the list drawn again for every change, two that come while it draws included, each draw one tmux call, and unstacks them again, a header that goes after its stack was taken apart leaving the window's panes as they are, takes none of zsh's default keys but those it means to, reorders windows by dragging their status-bar name, renders sessions sorted-by-number so they can be dragged to reorder too, picks the nearer name when a click on the bar falls between two, keeps M-t's window after the current one in a full session by pushing the session's last window into a new session next to it, moves a window to another session without leaving a gap in the window numbers of the one it left, closes the session numbers up to 1..N even from a session 0, gives each session a color of its own, which a thin line under the window list is drawn in, dimmed but under the current window and the spaces at its ends, shows the current session's AI label three spaces after the session numbers, the window list staying centred as if alone, goes to the next and previous session by number and lands a client whose session closes on the one before it by number, shows each window's AI name of one to three words in place of its program, the names and the session's label made on session and window switches, the label also set with M-N, marks the windows and sessions whose Claude is working, each mark breathing in its session's color, the current window's and your session's too, and tells tmux that Alacritty takes synchronized updates";
+      description = "Verify tmux config loads without errors, uses the zsh wrapper, enables resurrect pane-content capture, turns passthrough off, copies through copy-dedent.sh, one paste buffer per copy without the indentation its lines share on screen, opens the link under the copy-mode cursor on Ctrl+Enter, opens the pane below on Alt+H, into a stack unless its column holds panes side by side, from a zoomed pane too, in one step that shows the new pane only where it stays, with its session's environment, goes to the next and previous pane on Ctrl+Tab and Ctrl+Shift+Tab, through a stack's panes in tmux alone, waiting on no lock, as a click on a header's title and M-w/M-W in a stack do, and resizes no pane as it switches, stacks a column's panes on Alt+Shift+Z, the focused one open under a list of the stack's titles, its own last, the others back round the stack, the next pane's right above it, each led by its pane's number in the stack, which a click opens, the border under the list in the focus colour and no empty row at the window's bottom, the folded panes waiting in a session of their own that the session keys leave out, the list drawn again for every change, two that come while it draws included, each draw one tmux call, and unstacks them again, a header that goes after its stack was taken apart leaving the window's panes as they are, takes none of zsh's default keys but those it means to, reorders windows by dragging their status-bar name, renders sessions sorted-by-number so they can be dragged to reorder too, picks the nearer name when a click on the bar falls between two, keeps M-t's window after the current one in a full session by pushing the session's last window into a new session next to it, moves a window to another session without leaving a gap in the window numbers of the one it left, closes the session numbers up to 1..N even from a session 0, gives each session a color of its own, which a thin line under the window list is drawn in, dimmed but under the current window and the spaces at its ends, shows the current session's AI label three spaces after the session numbers, the window list staying centred as if alone, goes to the next and previous session by number and lands a client whose session closes on the one before it by number, shows each window's AI name of one to three words in place of its program, the names and the session's label made on session and window switches, the label also set with M-N, marks the windows and sessions whose Claude is working, each mark breathing in its session's color, the current window's and your session's too, and tells tmux that Alacritty takes synchronized updates";
       script = ''
         # Each $(…) below runs its tmux server in a socket directory of its
         # own (fresh): kill-server returns before the server has exited, and a
@@ -654,6 +654,58 @@ let
           fail "M-h from a zoomed pane alone in its column beside a column of two, in that column, then in the stack, left '$opened', expected '$expected'"
         fi
 
+        # M-h takes the window from a lone pane to its stack, and from a stack
+        # to one pane more, in one step each: the new pane comes in where it
+        # stays, as Ctrl+Tab opens a folded pane. It was split off the pane at
+        # half its height, then moved up under the header as that pane folded,
+        # the header 17 lines high for a moment on the way. A hook records each
+        # layout the window takes, after the call that made it, its panes by
+        # number, as in the test above. The new pane gets its session's
+        # environment as it is when M-h opens it, as a pane split off there
+        # does: the second M-h comes once the stacks session holds the first
+        # pane folded, the session's STACKTEST changed in between.
+        steps=$(
+          PATH=${self}/bin:$PATH
+          fresh
+          tmux start-server \; set -g default-shell "$(command -v sh)" \; new-session -d -s 1 -n w -x 50 -y 30
+          tmux set-hook -ga window-layout-changed "if -F '#{==:#{session_name},1}' { run-shell \"echo '#{P/i:#{?@stack_members,H,#{?@stack_head,O,P}}#{pane_height}#{?pane_active,*,} }' >>$HOME/layouts\" }"
+          st() { tmux list-panes -t =1:w -F '#{?@stack_members,H,#{?@stack_head,O,P}}#{pane_height}#{?pane_active,*,}' | paste -sd, -; }
+          until_() {
+            want=$1
+            shift
+            for _ in $(seq 50); do
+              [ "$("$@")" = "$want" ] && break
+              sleep 0.1
+            done
+            "$@"
+          }
+          below() { tmux run-shell "sh \$PERMEANCE_TREE/.config/tmux/scripts/stack.sh below $(tmux display -p -t =1:w '#{pane_id}')"; }
+          said() { tmux send-keys -t "$(tmux display -p -t =1:w '#{pane_id}')" 'echo "$STACKTEST" >>'"$HOME/env" Enter; }
+          : >"$HOME/layouts"
+          tmux set-environment -t =1 STACKTEST one
+          below
+          until_ 'H2,O27*' st >/dev/null
+          sleep 0.5
+          uniq "$HOME/layouts" | sed 's/ *$//' | paste -sd'|' -
+          said
+          : >"$HOME/layouts"
+          tmux set-environment -t =1 STACKTEST two
+          below
+          until_ 'H3,O26*' st >/dev/null
+          sleep 0.5
+          uniq "$HOME/layouts" | sed 's/ *$//' | paste -sd'|' -
+          said
+          until_ 'one two' sh -c "paste -sd' ' - <$HOME/env 2>/dev/null"
+          tmux kill-server
+        ) || true
+        steps=$(printf '%s\n' "$steps" | tr '\n' ';')
+        expected='H2 O27*;H3 O26*;one two;'
+        if [ "$steps" = "$expected" ]; then
+          ok "M-h takes the window from a lone pane to its stack and from a stack to one pane more in one step each, the new pane shown only where it stays, with its session's environment as it is then"
+        else
+          fail "the layouts M-h took a window through from a lone pane, then in its stack, and the STACKTEST of each new pane were '$steps', expected '$expected'"
+        fi
+
         # The header keeps up with two changes that come while it draws.
         # wait-for -S marks a channel no one waits on, and a second signal
         # unmarks it, so a header that waited only once it had drawn missed
@@ -1024,14 +1076,18 @@ let
         # A switch resizes no pane: the folded pane's window takes the open
         # pane's size first (@stack_go), and swap-pane trades the two panes'
         # sizes, so neither program gets a SIGWINCH. Each pane counts its
-        # SIGWINCHes in one file, in a stack of four. Ctrl+Tab goes round the
-        # stack as its binding runs @stack_go: the first time round, the three
-        # folded panes, which wait at the window's full size, are each resized
-        # once as they open, and the next time round no pane is. The window's
-        # own window-size stays unset: resize-window only ever sizes a window
-        # of the stacks session. The window then grows, as when the terminal
-        # does: each folded pane is resized once more the first time it opens,
-        # and no pane the time after.
+        # SIGWINCHes in one file, in a stack of four that M-h made. Ctrl+Tab
+        # goes round the stack as its binding runs @stack_go: the first time
+        # round, the first two folded panes, which wait at the size the open
+        # pane had as each folded, under a header two and then three lines
+        # high, are each resized once as they open; the third, folded at the
+        # open pane's size, isn't, nor is any pane the next time round (when
+        # break-pane folded them, all three waited at the window's full size
+        # and each was resized as it opened). The window's own window-size
+        # stays unset: resize-window only ever sizes a window of the stacks
+        # session. The window then grows, as when the terminal does: each
+        # folded pane is resized once more the first time it opens, and no
+        # pane the time after.
         resized=$(
           PATH=${self}/bin:$PATH
           fresh
@@ -1062,7 +1118,7 @@ let
           tmux kill-server
         ) || true
         resized=$(printf '%s\n' "$resized" | tr '\n' ';')
-        expected='1 1 1 0;0 0 0 0;window-size:[];1 1 1 0;0 0 0 0;'
+        expected='1 1 0 0;0 0 0 0;window-size:[];1 1 1 0;0 0 0 0;'
         if [ "$resized" = "$expected" ]; then
           ok "a switch resizes no pane but the one opening, once, the first time after the open pane's size changed, and never the window's own size"
         else
