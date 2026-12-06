@@ -195,7 +195,7 @@ else
   fail "the windows the launches ran in are '$panes': $(cat "$TMPDIR/windows.err")"
 fi
 
-# The pane chord (leader clh) starts claude in the shell it was typed in,
+# The pane chord (leader ch) starts claude in the shell it was typed in,
 # though that shell is in tmux: the launch runs there, as outside tmux, with
 # claude's arguments, and opens no window.
 @tmux@/bin/tmux -L claude -f /dev/null new-session -d -s s -x 80 -y 24 'sleep 120'
@@ -212,11 +212,22 @@ else
   fail "the pane chord, in tmux, left $windows window(s) and handed the launch '$(paste -sd' ' - <"$HOME/stub/out/argv" 2>/dev/null)': $(cat "$TMPDIR/here.err")"
 fi
 if @leaderAliases@/bin/leader-aliases @zsh@/.config/shell/leader.conf |
-  awk -F "$sep" '$1 ~ /^clh +$/ && $5 == "__claude_here" && $6 == "run" { found = 1 } END { exit !found }'; then
-  ok "the bundled leader.conf runs __claude_here with clh"
+  awk -F "$sep" '$1 ~ /^ch +$/ && $5 == "__claude_here" && $6 == "run" { found = 1 } END { exit !found }'; then
+  ok "the bundled leader.conf runs __claude_here with ch"
 else
-  fail "the bundled leader.conf does not run __claude_here with clh"
+  fail "the bundled leader.conf does not run __claude_here with ch"
 fi
+# The picker runs a chord without Enter only once the typed chord leaves one
+# row, so a chord that starts another (cl and a clh) waits for Enter.
+for chord in cl ch; do
+  starts=$(@leaderAliases@/bin/leader-aliases @zsh@/.config/shell/leader.conf |
+    awk -F "$sep" -v c="$chord" 'index($1, c) == 1 { sub(/ +$/, "", $1); print $1 }' | paste -sd' ' -)
+  if [ "$starts" = "$chord" ]; then
+    ok "no other chord in the bundled leader.conf starts with $chord, so $chord runs without Enter"
+  else
+    fail "the chords in the bundled leader.conf that start with $chord are '$starts', not $chord alone, so $chord does not run as soon as it is typed"
+  fi
+done
 
 # The review paid by the API credits (__claude_review) runs claude in
 # this pane, since a tmux window would start without the key, hands it
