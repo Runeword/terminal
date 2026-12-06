@@ -442,8 +442,9 @@ let
         # and the column's other panes fold into a header above it, which
         # lists the stack's titles one per line, the open pane's last, as the
         # client draws them: a title on each line, with no line between two,
-        # each drawn to the pane's edge, the last one too, and the open pane's
-        # white while it has the focus. The border under the header is drawn
+        # each plain, with no line before or after it, nothing left after it
+        # of a longer title it replaced, and the open pane's white while it
+        # has the focus. The border under the header is drawn
         # whole in the focus colour, and no row at the window's bottom edge
         # goes to a border title: the panes fill the window. Each title starts
         # with its pane's number, its place in the stack, which closes up when
