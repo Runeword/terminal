@@ -10,7 +10,11 @@
 # and is drawn as tmux draws a title on a border, in pane-border-style's colour
 # with the text in the window list's grey, the open pane's white while it has
 # the focus. @stack_working says whether a folded pane is a working Claude,
-# which the window list marks. A title is @stack_title_format. Before each
+# which the window list marks. A working Claude's title gets a * after it, in
+# the session's colour, as a window's name does in the window list; it doesn't
+# breathe as that one does: the header draws only when a hook signals, and
+# frames of its own couldn't keep step with the bar's, which tmux times on a
+# clock a script can't read. A title is @stack_title_format. Before each
 # draw stack.sh sync brings the stack in line with its panes, and may end it,
 # and this pane with it; then the header waits for a hook to signal the stacks
 # channel (a title, a layout or the focus changed, a pane exited), a wait it
@@ -46,9 +50,10 @@ while :; do
   tmux set -p -t "$self" @stack_armed "$armed" \; wait-for stacks &
   waiter=$!
   sh "$dir/stack.sh" sync "$self"
-  # The stack, this pane's height and every pane's title, in two calls.
+  # The stack, this pane's height, its session's colour and every pane's
+  # title, in two calls.
   while
-    state=$(tmux display -p -t "$self" '#{@stack_armed}|#{@stack_members}|#{@stack_open}|#{pane_height}|#{@stack_working}') || exit 0
+    state=$(tmux display -p -t "$self" '#{@stack_armed}|#{@stack_members}|#{@stack_open}|#{pane_height}|#{@stack_working}|#{@color}') || exit 0
     [ "${state%%|*}" != "$armed" ] && kill -0 "$waiter" 2>/dev/null
   do
     sleep 0.01
@@ -56,9 +61,26 @@ while :; do
   state=${state#*|}
   members=${state%%|*} state=${state#*|}
   open=${state%%|*} state=${state#*|}
-  height=${state%%|*} working=${state#*|}
+  height=${state%%|*} state=${state#*|}
+  working=${state%%|*} colour=${state#*|}
+  # The * in the session's colour, as the window list's at its brightest, or
+  # in the bar's grey for a session past the eight colours, which has none.
+  colour=${colour#\#}
+  case $colour in
+    [0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]) ;;
+    *) colour=7a7c9e ;;
+  esac
+  green=${colour#??}
+  star="\\033[38;2;$((0x${colour%????}));$((0x${green%??}));$((0x${colour#????}))m"
   out=$(tmux list-panes -a -F '#{pane_id}|#{pane_active}|#{?#{E:@claude_working_pane},1,}|#{E:@stack_title_format}' |
-    awk -F '|' -v members="$members" -v open="$open" -v height="$height" -v line="$line" -v text='\033[38;2;122;124;158m' -v white='\033[38;2;255;255;255m' -v fill="$fill" '
+    awk -F '|' -v members="$members" -v open="$open" -v height="$height" -v line="$line" -v text='\033[38;2;122;124;158m' -v white='\033[38;2;255;255;255m' -v star="$star" -v fill="$fill" '
+      # A pane'"'"'s title, with a * after it while its Claude works.
+      function titled(p,    t) {
+        t = title[p]
+        if (!busy[p]) return t
+        sub(/ $/, "", t)
+        return t star "* "
+      }
       {
         active[$1] = $2
         busy[$1] = $3
@@ -77,12 +99,12 @@ while :; do
         rows = n - (k <= n)
         for (i = 1; i <= rows; i++) {
           j = ((k - 1 - i) % n + n) % n + 1
-          printf "\033[%d;1H%s──%s %d%s%s%s", i, line, text, j, title[m[j]], line, fill
+          printf "\033[%d;1H%s──%s %d%s%s%s", i, line, text, j, titled(m[j]), line, fill
           if (busy[m[j]]) working = 1
         }
         if (k <= n) {
           rows++
-          printf "\033[%d;1H%s──%s %d%s%s%s", rows, line, active[open] ? white : text, k, title[open], line, fill
+          printf "\033[%d;1H%s──%s %d%s%s%s", rows, line, active[open] ? white : text, k, titled(open), line, fill
         }
         # The lines a longer list left under these go, from the line after the
         # last on, while the pane still has them: an erase from the last line
