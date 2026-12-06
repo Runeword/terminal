@@ -1263,23 +1263,24 @@ let
         # thin line under the window list, at full color under the current
         # window, the spaces at its ends included, and dimmed elsewhere, in the
         # color of the session the client is on, and in the bar's grey for one
-        # with none; the first line draws that session's number and AI label
-        # at the left of the list, the number following the session as it is
-        # renumbered (the labels of 1 and 9 are set by hand; the others have
-        # none). The client is wide enough that the centred group, number and
-        # label included, clears the nine session numbers. 1's windows, beside
-        # the widest label, are named a and b: named after their program, they
-        # are sleep on Linux but coreut on macOS, which names a program after
-        # the file run (nixpkgs' sleep is a link to coreutils), and that one
-        # column more joins the label to the session numbers. A color shows as
-        # its place in @colors, - for none or for one not in @colors. The
-        # client draws UTF-8 (-u) and 24-bit color (-T RGB), as Alacritty
-        # takes them.
+        # with none; the first line draws that session's number and AI label,
+        # a short sentence, at the left of the list, the number following the
+        # session as it is renumbered (the labels of 1 and 9 are set by hand;
+        # the others have none). A label takes the room the window list and
+        # the session numbers leave it, at most: in the client's 100 columns,
+        # beside nine session numbers, 1's fits, and 9's is cut at a word and
+        # ends in …, until a session closes and the room grows. The room
+        # depends on the windows' names, so they are named a, b and c: named
+        # after their program, they are sleep on Linux but coreut on macOS,
+        # which names a program after the file run (nixpkgs' sleep is a link
+        # to coreutils). A color shows as its place in @colors, - for none or
+        # for one not in @colors. The client draws UTF-8 (-u) and 24-bit color
+        # (-T RGB), as Alacritty takes them.
         colors=$(
           PATH=${self}/bin:$PATH
           fresh
           tmux new-session -d -s 1 -n a sleep 60 \; new-window -d -t =1: -n b sleep 60 \; \
-            set -t =1: @label docs-work \; set-hook -g client-attached 'wait-for -S attached'
+            set -t =1: @label 'Docs review' \; set-hook -g client-attached 'wait-for -S attached'
           ${pkgs.tmux}/bin/tmux -L outer -f /dev/null new-session -d -x 100 -y 5 'env -u TMUX tmux -u -T RGB attach -t =1'
           timeout 10 tmux wait-for attached
           client=$(tmux list-clients -F '#{client_name}')
@@ -1304,7 +1305,7 @@ let
           tmux new-session -d -s 3 sleep 60
           held
           for n in 4 5 6 7 8 9; do tmux new-session -d -s "$n" sleep 60; done
-          tmux set -t =9: @label ci-logs
+          tmux set -t =9: @label 'Reading CI logs' \; rename-window -t =9: c
           held
           # The bar's two lines, as the client draws them: the colors the
           # second is drawn in; then under when its line runs under the
@@ -1324,12 +1325,13 @@ let
           line() {
             ${pkgs.tmux}/bin/tmux -L outer -u capture-pane -e -p -S 0 -E 1 | awk -v p="$palette" -v w=100 '
               BEGIN { n = split(p, c, " "); for (i = 1; i <= n; i++) at[c[i]] = i }
-              # The columns of s: ch[i], the character (a ━ as =, a ─ as -),
-              # fg[i], its 24-bit foreground, and dim[i], 1 when it is dimmed,
-              # from the SGR codes before it.
+              # The columns of s: ch[i], the character (a ━ as =, a ─ as -,
+              # a … as ~), fg[i], its 24-bit foreground, and dim[i], 1 when it
+              # is dimmed, from the SGR codes before it.
               function cells(s, ch, fg, dim,    n, m, i, q, cur, d) {
                 gsub(/━/, "=", s)
                 gsub(/─/, "-", s)
+                gsub(/…/, "~", s)
                 while (s != "") {
                   if (match(s, /^\033\[[0-9;:]*m/)) {
                     m = split(substr(s, 3, RLENGTH - 3), q, ";")
@@ -1382,6 +1384,7 @@ let
                   label = label c0[i]
                   if (c0[i] != " " && f0[i] != "#ffffff") nonwhite = 1
                 }
+                gsub(/~/, "…", label)
                 lead = re[n - 1]
                 bar = sprintf("%" lead "s", "") substr(bar, lead + 1)
                 cur = join(sprintf("%" lead "s", "") substr(white, lead + 1), 1)
@@ -1429,19 +1432,19 @@ let
             tmux switch-client -c "$client" -t "=$1"
             drawn "$2"
           }
-          on 1 "1 under thin lit1 centred [1 docs-work]"
+          on 1 "1 under thin lit1 centred [1 Docs review]"
           on 2 "3 under thin lit1 centred []"
-          on 9 "- under thin lit1 centred [9 ci-logs]"
+          on 9 "- under thin lit1 centred [9 Reading CI…]"
           # The part at full color follows the current window.
           tmux switch-client -c "$client" -t =1 \; select-window -t =1:2
-          drawn "1 under thin lit2 centred [1 docs-work]"
+          drawn "1 under thin lit2 centred [1 Docs review]"
           # The client, on 9, stays on it as it is renumbered 8, and it takes
           # the color 4 frees.
           tmux switch-client -c "$client" -t =9
           tmux kill-session -t =4
           names "1 2 3 4 5 6 7 8 "
           held
-          drawn "4 under thin lit1 centred [8 ci-logs]"
+          drawn "4 under thin lit1 centred [8 Reading CI logs]"
           tmux set -u -t =2: @color \; set -t =3: @color '#000000'
           tmux send-keys -K -c "$client" M-r
           held
@@ -1449,9 +1452,9 @@ let
           tmux kill-server
         ) || true
         colors=$(printf '%s\n' "$colors" | tr '\n' '|')
-        expected='1:1 2:3 3:2 |1:1 2:3 3:2 4:4 5:5 6:6 7:7 8:8 9:- |1 under thin lit1 centred [1 docs-work]|3 under thin lit1 centred []|- under thin lit1 centred [9 ci-logs]|1 under thin lit2 centred [1 docs-work]|1:1 2:3 3:2 4:5 5:6 6:7 7:8 8:4 |4 under thin lit1 centred [8 ci-logs]|1:1 2:2 3:3 4:5 5:6 6:7 7:8 8:4 |'
+        expected='1:1 2:3 3:2 |1:1 2:3 3:2 4:4 5:5 6:6 7:7 8:8 9:- |1 under thin lit1 centred [1 Docs review]|3 under thin lit1 centred []|- under thin lit1 centred [9 Reading CI…]|1 under thin lit2 centred [1 Docs review]|1:1 2:3 3:2 4:5 5:6 6:7 7:8 8:4 |4 under thin lit1 centred [8 Reading CI logs]|1:1 2:2 3:3 4:5 5:6 6:7 7:8 8:4 |'
         if [ "$colors" = "$expected" ]; then
-          ok "each session gets a color of its own, kept as the sessions renumber, past eight once one frees, and on M-r if it has none; a thin line under the window list, dimmed but under the current window and the spaces at its ends, is drawn in the client's, and its number and AI label at the list's left, the number following a renumbering, while the list stays where it is centred alone"
+          ok "each session gets a color of its own, kept as the sessions renumber, past eight once one frees, and on M-r if it has none; a thin line under the window list, dimmed but under the current window and the spaces at its ends, is drawn in the client's, and its number and AI label at the list's left, the number following a renumbering and the label cut at a word to the room the list and the session numbers leave it, while the list stays where it is centred alone"
         else
           fail "the colors of sessions 1 2 3 after closing 2 and opening 3, then of 9 sessions, the bar's second line on a client on 1, 2 and 9 and on 1's window 2, the colors after closing 4 and that line, and the colors after M-r with 2's unset and 3's not in @colors, are '$colors', expected '$expected'"
         fi
@@ -1577,15 +1580,16 @@ let
           *) fail "bar click ranges / MouseDown1Status are '$slabel'" ;;
         esac
 
-        # The current session's AI label (packages/tmux-session-name) shows
-        # after its number at the left of the window list (@wsession, which
-        # status-left ends in; the color test above draws it there), and each
+        # The current session's AI label (packages/tmux-session-name), a short
+        # sentence, shows after its number at the left of the window list, cut
+        # to the room it has (@wsession, which status-left ends in; the color
+        # test above draws it there, whole and cut), and each
         # window's AI name of one to three words in place of its program:
         # switching sessions or windows runs the labeller, and M-N pins a typed
         # label or asks the model again.
         label=$(fresh; ${self}/bin/tmux start-server \; show -gv status-left \; show -gv @wsession \; show -gv window-status-current-format \; show -gv window-status-format \; show-hooks -g \; kill-server 2>/dev/null)$(binding root M-N)
         case "$label" in
-          *"session_name},10}"*"#{E:@wsession}"*"#{session_name} #{@label}"*"#I #{?@wlabel,#{@wlabel},#W}"*"#I #{?@wlabel,#{@wlabel},#W}"*"client-session-changed[0] run-shell"*tmux-session-name*"session-window-changed[0] run-shell"*tmux-session-name*"@label_pin"*"tmux-session-name -force"*) ok "the bar shows the session's number and AI label and the windows' AI names, refreshed on switches; M-N sets the label" ;;
+          *"session_name},10}"*"#{E:@wsession}"*"#{session_name} #{s/"*";E:@label_cut}"*"#I #{?@wlabel,#{@wlabel},#W}"*"#I #{?@wlabel,#{@wlabel},#W}"*"client-session-changed[0] run-shell"*tmux-session-name*"session-window-changed[0] run-shell"*tmux-session-name*"@label_pin"*"tmux-session-name -force"*) ok "the bar shows the session's number and AI label and the windows' AI names, refreshed on switches; M-N sets the label" ;;
           *) fail "status-left / @wsession label / window formats / label hooks / M-N are '$label'" ;;
         esac
 
