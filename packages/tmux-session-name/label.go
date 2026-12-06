@@ -6,36 +6,56 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
-// maxLabel caps a label's length, and a window's name's: the status line holds
-// the label between the session numbers and the window list, and the list one
-// name per window, and a short name is quicker to read. Both prompts ask for
-// 16, and models sometimes overshoot by a word ("nixos-kernel-upgrade"), which
-// this keeps.
-const maxLabel = 20
+// maxLabel caps a session's label, a short sentence, in characters: the
+// status line shows it between the session numbers and the window list, cut
+// further to the room a client leaves it (tmux.conf's @label_room). The prompt
+// asks for 48, and models sometimes overshoot by a word or two, which this
+// keeps.
+const maxLabel = 60
+
+// maxName caps a window's name: the window list holds one per window, and a
+// short name is quicker to read. The prompt asks for 16, and models sometimes
+// overshoot by a word ("nixos-kernel-upgrade"), which this keeps.
+const maxName = 20
 
 // maxPromptPanes bounds the pane lines sent to the model.
 const maxPromptPanes = 40
 
-// systemPrompt is the model's system message. Its examples help Qwen3.5 2B,
-// which named all 6 sample sessions well with them and 4 without; the 0.8B
-// copied them instead (measured 2026-10-25).
-const systemPrompt = `You label tmux sessions. Each input line is one pane: window number, program, folder, git branch ("-" for none), and the title the program set, if any.
+// systemPrompt is the model's system message for a session's label, a
+// sentence on the pane lines prompt writes. With it, Qwen3.5 2B gave 25 of 26
+// sample sessions a fitting sentence, a few in loose words ("Building logs in
+// ci" for a build log open in less), and the other a poor one ("Setting up
+// terminal session in claude-sandbox" for a title on sentence labels). Told
+// the folders are names, it read terminal as a thing less often, and told ~ is
+// home, it stopped writing "in project" for it; told to name each folder once,
+// it did worse. An example's words that could fit a session got copied
+// ("notes" for a session with none), so these name projects of their own
+// (measured 2026-12-06).
+const systemPrompt = `You describe tmux sessions. Each input line is one pane: window number, the folder it is in (a project's name, ~ for home), its git branch ("-" for none or the main one), and the title of what runs in it, if any.
 
-Answer with a label for the work the session's windows share: 1 to 3 lowercase English words joined by hyphens, at most 16 characters. Name the project or the task; program names such as zsh, nvim or claude are not tasks. Answer with the label only.
+Answer with one short sentence on what the session's windows and panes are about, taken together: 4 to 8 plain English words, at most 48 characters, no period at the end. Say what is worked on, from the titles and the branches, and in which project, from the folders. Answer with the sentence only.
 
 Example input:
-1 nvim terminal main
-2 claude terminal main "Tmux session AI naming"
-Example answer: tmux-ai-names
+1 website -
+2 website - "Dark mode toggle"
+Example answer: Adding a dark mode toggle to website
 
 Example input:
-1 zsh neovim lsp-fix
-2 nvim neovim lsp-fix
-Example answer: neovim-lsp-fix`
+1 api fix/token-refresh
+2 api fix/token-refresh
+Example answer: Fixing the token refresh of api
+
+Example input:
+1 docs - "Release notes for 2.4"
+2 ~ -
+3 dotfiles feat/tmux-keys
+Example answer: Release notes and tmux keys in dotfiles`
 
 // pane is one tmux pane, reduced to what describes the work in it.
 type pane struct {
@@ -115,9 +135,8 @@ func cleanTitle(title, program, host string) string {
 	return title
 }
 
-// describe is a pane's line for the model, and without the window index, for
-// the fingerprint.
-func (p pane) describe(withWindow bool) string {
+// describe is a pane's line for a window's name, and for the fingerprint.
+func (p pane) describe() string {
 	branch := p.branch
 	if branch == "" {
 		branch = "-"
@@ -126,59 +145,118 @@ func (p pane) describe(withWindow bool) string {
 	if p.title != "" {
 		line += ` "` + p.title + `"`
 	}
-	if withWindow {
-		line = p.window + " " + line
+	return line
+}
+
+// labelLine is a pane's line for a session's label, but for its window
+// number: its folder, branch and title. It leaves out the program, which names
+// no work: told so, the model still put zsh, nvim or cargo in its sentences
+// ("Fixing glob-perf in cargo with nvim"). A branch that names no work, main
+// or master, shows as none: the model took main for a project ("Fixing API
+// rate limit for main project").
+func (p pane) labelLine() string {
+	branch := p.branch
+	if branch == "" || slices.Contains(defaultBranches, branch) {
+		branch = "-"
+	}
+	line := p.folder + " " + branch
+	if p.title != "" {
+		line += ` "` + p.title + `"`
 	}
 	return line
 }
 
-// fingerprint identifies what the panes do: their lines without the window
-// index, sorted and deduplicated, so reordering windows or opening a second
-// shell beside the first changes nothing.
-func fingerprint(panes []pane) string {
+// fingerprint identifies what the panes say to a label or a window's name:
+// the lines line makes of them (labelLine or describe), sorted and
+// deduplicated, so reordering windows or opening a second shell beside the
+// first changes nothing. A label's leaves programs out as its prompt does: a
+// program starting asks the model nothing new.
+func fingerprint(panes []pane, line func(pane) string) string {
 	lines := make([]string, 0, len(panes))
 	for _, p := range panes {
-		lines = append(lines, p.describe(false))
+		lines = append(lines, line(p))
 	}
 	slices.Sort(lines)
 	sum := sha256.Sum256([]byte(strings.Join(slices.Compact(lines), "\n")))
 	return hex.EncodeToString(sum[:8])
 }
 
-// idleLabel names a session whose panes are all shells in one folder after
-// that folder, with no need to ask the model.
-func idleLabel(panes []pane) (string, bool) {
-	if len(panes) == 0 {
-		return "", false
-	}
+// maxFolderName caps a folder's name in plainLabel, so that one folder always
+// fits in a label with the words around it.
+const maxFolderName = 30
+
+// plainLabel describes a session whose panes say nothing but their programs
+// and folders (plain: no title, no branch but main or master) by its folders,
+// with no need to ask the model, which only guessed at such a session ("No
+// active sessions in the current folder"). It names them in the order of the
+// windows, ~ as home, and counts them when their names don't fit in a label.
+// ok is false when tmux gave no pane a path.
+func plainLabel(panes []pane) (label string, ok bool) {
+	var folders []string
 	for _, p := range panes {
-		if !isShell(p.program) || p.folder != panes[0].folder {
-			return "", false
+		f := p.folder
+		switch {
+		case f == "~":
+			f = "home"
+		case f == "/":
+			f = "root"
+		case !hasWord(f):
+			continue // "-": tmux gave the pane no path
+		}
+		if r := []rune(f); len(r) > maxFolderName {
+			f = string(r[:maxFolderName-1]) + "…"
+		}
+		if !slices.Contains(folders, f) {
+			folders = append(folders, f)
 		}
 	}
-	if panes[0].folder == "~" {
-		return "home", true
+	switch n := len(folders); n {
+	case 0:
+		return "", false
+	case 1:
+		// Alone, a folder such as terminal reads as a thing.
+		label = "Working in the " + folders[0] + " folder"
+	default:
+		label = "Working in " + strings.Join(folders[:n-1], ", ") + " and " + folders[n-1]
+		if utf8.RuneCountInString(label) > maxLabel {
+			label = "Working in " + strconv.Itoa(n) + " folders"
+		}
 	}
-	label := sanitize(panes[0].folder)
-	return label, label != ""
+	return cleanLabel(label), true
 }
 
-// labelGrammar is the GBNF grammar llama.cpp holds a label or a window's name
-// to: 1 to 3 words of [a-z0-9] joined by hyphens, so a small model can't
-// wander off the format.
-const labelGrammar = `root ::= [a-z0-9]+ ("-" [a-z0-9]+)? ("-" [a-z0-9]+)?`
+// labelGrammar is the GBNF grammar llama.cpp holds a session's label to: a
+// sentence of 3 to 8 words of ASCII letters, digits and ' . / -, opening on a
+// capital, a comma allowed after any word but the first, so a small model
+// can't wander off the format. The prompt asks for 8 words at most: allowed
+// 10, the model wrote "Reviewing sandbox pins and running seccomp filter tests
+// in", which maxLabel cut there.
+const labelGrammar = `root ::= [A-Z] [a-zA-Z0-9'./-]* (" " [a-zA-Z0-9] [a-zA-Z0-9'./-]* ","?){2,7}`
 
-// prompt is the model's input: one line per pane.
+// labelTokens bounds the tokens of a label: the grammar ends it at 8 words,
+// but not a word that goes on.
+const labelTokens = 32
+
+// nameGrammar is the GBNF grammar llama.cpp holds a window's name to: 1 to 3
+// words of [a-z0-9] joined by hyphens.
+const nameGrammar = `root ::= [a-z0-9]+ ("-" [a-z0-9]+)? ("-" [a-z0-9]+)?`
+
+// nameTokens bounds the tokens of a window's name.
+const nameTokens = 12
+
+// prompt is the model's input for a session's label: a line per pane, its
+// window number and labelLine, each line once.
 func prompt(panes []pane) string {
-	var b strings.Builder
-	for i, p := range panes {
-		if i == maxPromptPanes {
+	var lines []string
+	for _, p := range panes {
+		if len(lines) == maxPromptPanes {
 			break
 		}
-		b.WriteString(p.describe(true))
-		b.WriteByte('\n')
+		if line := p.window + " " + p.labelLine(); !slices.Contains(lines, line) {
+			lines = append(lines, line)
+		}
 	}
-	return b.String()
+	return strings.Join(lines, "\n") + "\n"
 }
 
 // chatPrompt wraps the system message and the pane lines in Qwen's ChatML
@@ -203,30 +281,98 @@ func answer(out string) string {
 	return strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(out), "[end of text]"))
 }
 
-// sanitize turns text into a label or a window's name: the first line,
-// lowercased, its runs of anything but a-z and 0-9 turned into one hyphen, at
-// most 3 words and maxLabel characters, cut at a hyphen. Only [a-z0-9-] is
-// left, so no tmux style (#[...]) or format (#{...}) can reach the status line.
+// sanitize turns text into a window's name: the first line, lowercased, its
+// runs of anything but a-z and 0-9 turned into one hyphen, at most 3 words and
+// maxName characters, cut at a hyphen. Only [a-z0-9-] is left, so no tmux
+// style (#[...]) or format (#{...}) can reach the status line.
 func sanitize(s string) string {
 	line, _, _ := strings.Cut(strings.TrimSpace(s), "\n")
-	label := ""
+	name := ""
 	for i, w := range words(line) {
 		if i == 3 {
 			break
 		}
 		next := w
-		if label != "" {
-			next = label + "-" + w
+		if name != "" {
+			next = name + "-" + w
 		}
-		if len(next) > maxLabel {
+		if len(next) > maxName {
+			if name == "" {
+				name = w[:maxName]
+			}
+			break
+		}
+		name = next
+	}
+	return name
+}
+
+// cleanLabel turns text into a session's label, the model's or one typed with
+// M-N: the first line, each run of spaces made one, at most maxLabel
+// characters, cut between two words, with no period, comma, colon, hyphen or
+// … to end on (a … is the bar's: it ends a label it cut). It keeps the rest as
+// it is, capitals included, but # and ;, and what doesn't print: a # would
+// open a tmux style (#[...]) or format (#{...}) in the status line, and a ;
+// that ends an argument ends a tmux command. Text without a letter or a digit
+// makes no label.
+func cleanLabel(s string) string {
+	line, _, _ := strings.Cut(strings.TrimSpace(s), "\n")
+	line = strings.Map(func(r rune) rune {
+		switch {
+		case unicode.IsSpace(r):
+			return ' '
+		case r == '#' || r == ';' || !unicode.IsPrint(r):
+			return -1
+		}
+		return r
+	}, line)
+	label := ""
+	for _, w := range strings.Fields(line) {
+		next := w
+		if label != "" {
+			next = label + " " + w
+		}
+		if utf8.RuneCountInString(next) > maxLabel {
 			if label == "" {
-				label = w[:maxLabel]
+				label = string([]rune(w)[:maxLabel])
 			}
 			break
 		}
 		label = next
 	}
+	label = strings.TrimRightFunc(label, endsNoSentence)
+	if !hasWord(label) {
+		return ""
+	}
 	return label
+}
+
+// endsNoSentence reports whether a sentence can't end on r.
+func endsNoSentence(r rune) bool {
+	return strings.ContainsRune(" .,:-…", r)
+}
+
+// danglingWords are words no sentence ends on.
+var danglingWords = []string{"a", "an", "and", "at", "by", "for", "from", "in", "into", "of", "on", "or", "the", "to", "with"}
+
+// trimDangling takes the words no sentence ends on off the end of the model's
+// label, where the grammar's last word or maxLabel can leave one ("...
+// seccomp filter tests in"). It leaves the first word.
+func trimDangling(label string) string {
+	for {
+		i := strings.LastIndexByte(label, ' ')
+		if i < 0 || !slices.Contains(danglingWords, strings.ToLower(label[i+1:])) {
+			return label
+		}
+		label = strings.TrimRightFunc(label[:i], endsNoSentence)
+	}
+}
+
+// hasWord reports whether s holds a letter or a digit.
+func hasWord(s string) bool {
+	return strings.ContainsFunc(s, func(r rune) bool {
+		return unicode.IsLetter(r) || unicode.IsDigit(r)
+	})
 }
 
 // gitBranch returns dir's branch the way claude-statusline does: by reading
