@@ -7,14 +7,16 @@
 # the open one's, sending the pane it leaves to the top, and Ctrl+Shift+Tab
 # the top line. Each title starts with its pane's number, its place in the
 # stack from 1, as a window's name in the window list starts with the window's,
-# and is drawn as tmux draws a title on a border, in pane-border-style's colour
-# with the text in the window list's grey, the open pane's white while it has
-# the focus. @stack_working says whether a folded pane is a working Claude,
-# which the window list marks. A working Claude's title gets a * after it, in
-# the session's colour, as a window's name does in the window list; it doesn't
-# breathe as that one does: the header draws only when a hook signals, and
-# frames of its own couldn't keep step with the bar's, which tmux times on a
-# clock a script can't read. A title is @stack_title_format. The header reads
+# and is drawn plain, in the window list's grey, the open pane's white while
+# it has the focus; it was drawn as tmux draws a title on a border, a line in
+# pane-border-style's colour before and after it, to the pane's edge, as the
+# titles were when tmux drew them. @stack_working says whether a folded pane
+# is a working Claude, which the window list marks. A working Claude's title
+# gets a * after it, in the session's colour, as a window's name does in the
+# window list; it doesn't breathe as that one does: the header draws only when
+# a hook signals, and frames of its own couldn't keep step with the bar's,
+# which tmux times on a clock a script can't read. A title is
+# @stack_title_format. The header reads
 # the stack in the tmux call that starts its wait for a hook to signal the
 # stacks channel (a title, a layout or the focus changed, a pane exited),
 # draws it, and reads it again once a hook signals; a stack the read finds out
@@ -31,13 +33,6 @@ trap 'exit 0' HUP INT TERM
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/stack-header.XXXXXX") && mkfifo "$tmp/reads" || exit 1
 # No cursor, and a line too long for the pane is cut at its edge.
 printf '\033[?25l\033[?7l'
-hex=$(tmux show -gv pane-border-style | sed -n 's/.*fg=#\([0-9a-fA-F]\{6\}\).*/\1/p')
-if [ "$hex" ]; then
-  line=$(printf '\\033[38;2;%d;%d;%dm' "0x${hex%????}" "0x$(echo "$hex" | cut -c3-4)" "0x${hex#????}")
-else
-  line='\033[39m'
-fi
-fill=$(printf '%300s' '' | sed 's/ /─/g')
 synced=''
 while :; do
   # One tmux call reads the stack, this pane's height, its session's colour
@@ -59,7 +54,7 @@ while :; do
     list-panes -a -F '#{pane_id}|#{pane_active}|#{?#{E:@claude_working_pane},1,}|#{E:@stack_title_format}' \; \
     display -p . \; wait-for stacks >"$tmp/reads" &
   waiter=$!
-  out=$(awk -F '|' -v line="$line" -v text='\033[38;2;122;124;158m' -v white='\033[38;2;255;255;255m' -v fill="$fill" '
+  out=$(awk -F '|' -v text='\033[38;2;122;124;158m' -v white='\033[38;2;255;255;255m' '
       # #rrggbb as r;g;b.
       function rgb(c,    h, i, s) {
         h = "0123456789abcdef"
@@ -123,16 +118,19 @@ while :; do
         # it, right above the open pane title, the last line. An open pane
         # missing from the stack leaves them all, the last at the top, and no
         # open line.
+        # Each line is erased first, from its start, so that a shorter title
+        # leaves nothing of the one it replaces: an erase after the title
+        # would take a last column it reached.
         for (k = 1; k <= n; k++) if (m[k] == open) break
         rows = n - (k <= n)
         for (i = 1; i <= rows; i++) {
           j = ((k - 1 - i) % n + n) % n + 1
-          printf "\033[%d;1H%s──%s %d%s%s%s", i, line, text, j, titled(m[j]), line, fill
+          printf "\033[%d;1H\033[2K%s %d%s", i, text, j, titled(m[j])
           if (busy[m[j]]) working = 1
         }
         if (k <= n) {
           rows++
-          printf "\033[%d;1H%s──%s %d%s%s%s", rows, line, active[open] ? white : text, k, titled(open), line, fill
+          printf "\033[%d;1H\033[2K%s %d%s", rows, active[open] ? white : text, k, titled(open)
         }
         # The lines a longer list left under these go, from the line after the
         # last on, while the pane still has them: an erase from the last line
