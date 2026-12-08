@@ -357,25 +357,26 @@ esac
 # csr) picks backups, and sessions of theirs, in one fzf that selects
 # as ga's does, its binds and preview running claude-sessions restore
 # against a state directory of its own in the runtime dir, which it
-# removes once done. It resumes each session picked as __claude
-# started it, from its directory, in a window of the tmux session it
-# was in, which it makes again at the current window's size once it is
-# gone, then closes the gaps in the session numbers; with no backup to
-# restore it opens no picker. A stand-in claude-sessions, the claude
-# flake's, which its binds and preview name by store path, lists two
-# backups into the directory start is handed, and picked three
-# sessions for that directory: one with gh, jira, extra hosts and
-# figma-mcp in session work, a plain one in session gone, and one in
-# no session; a stand-in fzf records what it reads and the binds and
-# preview it is handed, a stand-in tmux refuses to make session work
-# again, knows a 120x40 window and prints the windows and sessions it
-# is asked for, and a
-# stand-in renumbering says when it runs. The aliases load first, as in
-# .zshrc, since they expand inside the functions: cd there is __cd,
-# which takes no --.
-mkdir -p "$HOME/restore/bin" "$HOME/restore/run" "$HOME/proj" "$HOME/proj2" "$HOME/proj3"
-printf 'a\t1\t%s\tgh,jira\tx.example\tnix-lsp,figma-mcp\twork\tA\nb\t1\t%s\t-\t-\t-\tgone\tB\nc\t1\t%s\t-\t-\t-\t-\tC\n' \
-  "$HOME/proj" "$HOME/proj2" "$HOME/proj3" >"$HOME/restore/rows"
+# removes once done. It resumes each session picked as __claude started
+# it, from its directory, in a window of the tmux session it was in,
+# which it makes again at the current window's size once it is gone,
+# or of the current one for a session in none or folded away in a stack
+# (in session stacks, which no key shows), then closes the gaps in the
+# session numbers; with no backup to restore it opens no picker. A
+# stand-in claude-sessions, the claude flake's, which its binds and
+# preview name by store path, lists two backups into the directory
+# start is handed, and picked four sessions for that directory: one
+# with gh, jira, extra hosts and figma-mcp in session work, a plain
+# one in session gone, one in no session and one in session stacks;
+# a stand-in fzf records what it reads and the binds and preview it is
+# handed, a stand-in tmux refuses to make session work again, knows a
+# 120x40 window and prints the windows and sessions it is asked for,
+# and a stand-in renumbering says when it runs. The aliases load first,
+# as in .zshrc, since they expand inside the functions: cd there is
+# __cd, which takes no --.
+mkdir -p "$HOME/restore/bin" "$HOME/restore/run" "$HOME/proj" "$HOME/proj2" "$HOME/proj3" "$HOME/proj4"
+printf 'a\t1\t%s\tgh,jira\tx.example\tnix-lsp,figma-mcp\twork\tA\nb\t1\t%s\t-\t-\t-\tgone\tB\nc\t1\t%s\t-\t-\t-\t-\tC\nd\t1\t%s\t-\t-\t-\tstacks\tD\n' \
+  "$HOME/proj" "$HOME/proj2" "$HOME/proj3" "$HOME/proj4" >"$HOME/restore/rows"
 printf '#!/bin/sh\ncase $1-$2 in restore-start) [ -e "$HOME/restore/none" ] && exit 1; echo "$3" > "$HOME/restore/dir"; printf "new\\nold\\n" > "$3/backups" ;; restore-picked) [ "$3" = "$(cat "$HOME/restore/dir")" ] && cat "$HOME/restore/rows" ;; *) echo "$*" ;; esac\n' \
   >"$HOME/restore/bin/claude-sessions"
 chmod +x "$HOME/restore/bin/claude-sessions"
@@ -400,8 +401,8 @@ restore='. @zsh@/.config/shell/aliases.sh; . @zsh@/.config/shell/functions/cd.sh
   [ -e "$HOME/restore/fzf" ] && echo "a picker with no backup"
   for d in $HOME/restore/run/claude-restore.*(N); do echo "left $d"; done'
 case "$(CLAUDE_SANDBOX=0 XDG_RUNTIME_DIR=$HOME/restore/run STUB_PACKAGE=$HOME/restore PATH=$HOME/stub/bin:@jq@/bin:$PATH @zsh@/bin/zsh -f -c "$restore" | tr '\n' '#')" in
-  "backup#-d|-t|=work:|-c|$HOME/proj|CLAUDE_SANDBOX_ALLOW_GH=1 CLAUDE_SANDBOX_ALLOW_JIRA=1 CLAUDE_SANDBOX_NET_ALLOW=x.example CLAUDE_SANDBOX=0 CLAUDE_CONFIG_DIR=\$HOME/.claude-1 CLAUDE_PLUGINS=nix-lsp\\ figma-mcp "*" $launch --resume a |#claude: resumed A in $HOME/proj#new-session|-d|-s|gone|-x|120|-y|40|-c|$HOME/proj2|CLAUDE_SANDBOX=0 CLAUDE_CONFIG_DIR=\$HOME/.claude-1 CLAUDE_PLUGINS='' "*" $launch --resume b |#claude: resumed B in $HOME/proj2#-d|-c|$HOME/proj3|CLAUDE_SANDBOX=0 CLAUDE_CONFIG_DIR=\$HOME/.claude-1 CLAUDE_PLUGINS='' "*" $launch --resume c |#claude: resumed C in $HOME/proj3#renumber#listed new#old#")
-    ok "the session backup's restore picks in one fzf run by claude-sessions restore on a state dir it removes, and resumes each picked session with its connections and plugins, in its directory and tmux session, which it makes again once it is gone, and opens no picker with no backup"
+  "backup#-d|-t|=work:|-c|$HOME/proj|CLAUDE_SANDBOX_ALLOW_GH=1 CLAUDE_SANDBOX_ALLOW_JIRA=1 CLAUDE_SANDBOX_NET_ALLOW=x.example CLAUDE_SANDBOX=0 CLAUDE_CONFIG_DIR=\$HOME/.claude-1 CLAUDE_PLUGINS=nix-lsp\\ figma-mcp "*" $launch --resume a |#claude: resumed A in $HOME/proj#new-session|-d|-s|gone|-x|120|-y|40|-c|$HOME/proj2|CLAUDE_SANDBOX=0 CLAUDE_CONFIG_DIR=\$HOME/.claude-1 CLAUDE_PLUGINS='' "*" $launch --resume b |#claude: resumed B in $HOME/proj2#-d|-c|$HOME/proj3|CLAUDE_SANDBOX=0 CLAUDE_CONFIG_DIR=\$HOME/.claude-1 CLAUDE_PLUGINS='' "*" $launch --resume c |#claude: resumed C in $HOME/proj3#-d|-c|$HOME/proj4|CLAUDE_SANDBOX=0 CLAUDE_CONFIG_DIR=\$HOME/.claude-1 CLAUDE_PLUGINS='' "*" $launch --resume d |#claude: resumed D in $HOME/proj4#renumber#listed new#old#")
+    ok "the session backup's restore picks in one fzf run by claude-sessions restore on a state dir it removes, and resumes each picked session with its connections and plugins, in its directory and tmux session, which it makes again once it is gone, one folded away in a stack in the current session, and opens no picker with no backup"
     ;;
   *) fail "the session backup's restore does not pick in one fzf run by claude-sessions restore, or does not resume the sessions picked as they were started" ;;
 esac
