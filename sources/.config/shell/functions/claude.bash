@@ -573,14 +573,16 @@ __claude_sessions_restore() {
 # __claude_connect sets its picks) and the extra hosts $5 of its network
 # filter, in a new window of tmux session $7, which it makes again once it is
 # gone, as after a reboot, rather than put every session in the current one;
-# "-" stands for none, and the window goes into the current session. Sessions
-# are named by number, so one of that name may be another session by then,
-# which the window joins. The session is made, and when tmux refuses that
-# because one of that name exists, the window goes into that one: checking
-# first would go wrong when another launch makes it in between. A session made
-# again takes the current window's size: tmux would make it 80x24, and -x -
-# takes the size of the pane this runs in. A subshell keeps the directory and
-# variables to it.
+# "-" stands for none, and the window goes into the current session, as it
+# does for stacks, where the folded panes of a stack wait (stack.sh): the bar
+# and the session keys leave that session out, and only a stack brings a pane
+# back from it, so a window made there would never show. Sessions are named by
+# number, so one of that name may be another session by then, which the window
+# joins. The session is made, and when tmux refuses that because one of that
+# name exists, the window goes into that one: checking first would go wrong
+# when another launch makes it in between. A session made again takes the
+# current window's size: tmux would make it 80x24, and -x - takes the size of
+# the pane this runs in. A subshell keeps the directory and variables to it.
 __claude_sessions_reopen() {
   (
     builtin cd -- "$3" || exit 1
@@ -593,7 +595,7 @@ __claude_sessions_reopen() {
     local __CLAUDE_PLUGINS=${6//,/ }
     [ "$6" = - ] && __CLAUDE_PLUGINS=
     __claude_init "$2" --resume "$1" || exit 1
-    if [ "$7" = - ]; then
+    if [ "$7" = - ] || [ "$7" = stacks ]; then
       tmux new-window -d -c "$3" "$__CLAUDE_PANE_CMD"
     else
       size=$(tmux display-message -p '#{window_width} #{window_height}')
