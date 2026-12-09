@@ -6,11 +6,12 @@
 # keys leave out, and swap-pane brings it back in the open pane's place, which
 # tmux.conf does alone (@stack_go: Ctrl+Tab, a click on a title, M-w). A
 # header pane above the open one lists the stack's titles, one per line, as
-# many lines as the stack has panes: the open pane's last, right above it, and
-# the folded ones back round the stack from it, the previous pane at the top,
-# the next right above the open pane's title, each led by its number, its
-# place in the stack (stack-header.sh). It holds the stack in its pane
-# options:
+# many lines as the stack has panes: the open pane's on the middle line, the
+# lower of the two middle ones with an even count (in a stack of two the
+# last, right above it), the next pane's right above it, the previous pane's
+# right under it, and the others on round the stack from those, each led by
+# its number, its place in the stack (stack-header.sh). It holds the stack in
+# its pane options:
 #   @stack_members  the stack's panes in their order, the open one among them
 #   @stack_open     the one open in the window, right under the header
 #   @stack_working  1 while a folded pane is a working Claude, which the window
