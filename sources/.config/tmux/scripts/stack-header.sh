@@ -1,27 +1,33 @@
 #!/bin/sh
 # A stack's header (stack.sh), the pane it runs in: the titles of the stack's
-# panes, one per line, the open pane's last, right above it, and the folded
-# ones above that, going back round the stack from the open pane: the previous
-# pane's at the top, the next pane's right above the open pane's. In a window
-# that holds only the stack, Ctrl+Tab opens the folded pane on the line above
-# the open one's, sending the pane it leaves to the top, and Ctrl+Shift+Tab
-# the top line. Each title starts with its pane's number, its place in the
-# stack from 1, as a window's name in the window list starts with the window's,
-# and is drawn plain, in the window list's grey, the open pane's white while
-# it has the focus; it was drawn as tmux draws a title on a border, a line in
-# pane-border-style's colour before and after it, to the pane's edge, as the
-# titles were when tmux drew them. @stack_working says whether a folded pane
-# is a working Claude, which the window list marks. A working Claude's title
-# gets a * after it, in the session's colour, as a window's name does in the
-# window list; it doesn't breathe as that one does: the header draws only when
-# its event comes, and frames of its own couldn't keep step with the bar's,
-# which tmux times on a clock a script can't read. A title is
-# @stack_title_format. The header reads the stack in the tmux call that
-# starts its wait for its event, @stack<its pane id>, which tmux's hooks and
-# stack.sh's steps fire for a change to its stack (a title, a layout or the
-# focus changed, a pane exited), draws it, and reads it again once the event
-# comes; a stack the read finds out of line with its panes goes to stack.sh
-# sync first, which brings it in line, and may end it, and this pane with it.
+# panes, one per line, the open pane's on the middle line, the next pane's
+# right above it and the previous pane's right under it, the others going on
+# round the stack from those, up from the next and down from the previous.
+# With an even count the open pane's is the lower of the two middle lines: in
+# a stack of two, the last, right above the open pane. In a window that holds
+# only the stack, Ctrl+Tab opens the folded pane on the line above the open
+# one's and Ctrl+Shift+Tab the one on the line under it, the top line in a
+# stack of two, each title going a line down or up, round the list. The open
+# pane's title was the last line in a stack of any size, the folded ones'
+# going back round the stack above it, the previous pane's at the top, where
+# Ctrl+Tab sent the pane it left. Each title starts with its pane's number,
+# its place in the stack from 1, as a window's name in the window list starts
+# with the window's, and is drawn plain, in the window list's grey, the open
+# pane's white while it has the focus; it was drawn as tmux draws a title on
+# a border, a line in pane-border-style's colour before and after it, to the
+# pane's edge, as the titles were when tmux drew them. @stack_working says
+# whether a folded pane is a working Claude, which the window list marks. A
+# working Claude's title gets a * after it, in the session's colour, as a
+# window's name does in the window list; it doesn't breathe as that one does:
+# the header draws only when its event comes, and frames of its own couldn't
+# keep step with the bar's, which tmux times on a clock a script can't read.
+# A title is @stack_title_format. The header reads the stack in the tmux call
+# that starts its wait for its event, @stack<its pane id>, which tmux's hooks
+# and stack.sh's steps fire for a change to its stack (a title, a layout or
+# the focus changed, a pane exited), draws it, and reads it again once the
+# event comes; a stack the read finds out of line with its panes goes to
+# stack.sh sync first, which brings it in line, and may end it, and this pane
+# with it.
 dir=${0%/*}
 self=$TMUX_PANE
 open='' tmp=''
@@ -115,29 +121,26 @@ while :; do
             if (m[i] == open) here = 1
           }
         unsynced = members != "" && !(count >= 2 && here && kept == members && (zoomed == 1 || height == count))
-        # Back round the stack from the open pane (k): the one before it at
-        # the top, the one before that under it, and so on to the one after
-        # it, right above the open pane title, the last line. An open pane
-        # missing from the stack leaves them all, the last at the top, and no
-        # open line.
+        # The open pane (k) on line mid, the middle one, or the lower of the
+        # two in the middle, the last in a stack of two; each line a pane
+        # further back round the stack than the line above it: the next pane
+        # right above the open one, the one after it above that, and the
+        # previous pane right under it. An open pane missing from the stack
+        # leaves them all, the last at the top, and no open line (mid 0).
         # Each line is erased first, from its start, so that a shorter title
         # leaves nothing of the one it replaces: an erase after the title
         # would take a last column it reached.
         for (k = 1; k <= n; k++) if (m[k] == open) break
-        rows = n - (k <= n)
-        for (i = 1; i <= rows; i++) {
-          j = ((k - 1 - i) % n + n) % n + 1
-          printf "\033[%d;1H\033[2K%s %d%s", i, text, j, titled(m[j])
-          if (busy[m[j]]) working = 1
-        }
-        if (k <= n) {
-          rows++
-          printf "\033[%d;1H\033[2K%s %d%s", rows, active[open] ? white : text, k, titled(open)
+        mid = (k <= n) ? int(n / 2) + 1 : 0
+        for (i = 1; i <= n; i++) {
+          j = ((k - 1 + mid - i) % n + n) % n + 1
+          printf "\033[%d;1H\033[2K%s %d%s", i, (i == mid && active[open]) ? white : text, j, titled(m[j])
+          if (i != mid && busy[m[j]]) working = 1
         }
         # The lines a longer list left under these go, from the line after the
         # last on, while the pane still has them: an erase from the last line
         # would take the cell under the cursor, the last of that line.
-        if (rows < height) printf "\033[%d;1H\033[J", rows + 1
+        if (n < height) printf "\033[%d;1H\033[J", n + 1
         printf "\n%s\n%s\n%s\n%s\n%s|%s|%s|%s\n", working, was, open, unsynced ? 1 : "", members, open, height, zoomed
       }' <"$tmp/reads") || exit 0
   {
