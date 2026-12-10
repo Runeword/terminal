@@ -8,7 +8,7 @@
 # header pane above the open one lists the stack's titles, one per line, as
 # many lines as the stack has panes: the open pane's on the middle line, the
 # lower of the two middle ones with an even count (in a stack of two the
-# last, right above it), the next pane's right above it, the previous pane's
+# last, right above it), the previous pane's right above it, the next pane's
 # right under it, and the others on round the stack from those, each led by
 # its number, its place in the stack (stack-header.sh). It holds the stack in
 # its pane options:
@@ -21,11 +21,16 @@
 # header waits for to draw again (wait-for -E); tmux's hooks wake the headers
 # that a layout or focus change touches (tmux.conf). The steps:
 #   toggle <pane> <client>    stack the pane's column, or unstack its stack
-#   below <pane>              open a new pane under the pane (M-h): into its
+#   below <pane> [<dir> <command>]
+#                             open a new pane under the pane (M-h): into its
 #                             stack, or into a new one with it from a pane
 #                             alone in its column, stacks being the default;
-#                             a column of panes side by side gets it split off
-#   add <pane>                open a new pane into the pane's stack
+#                             a column of panes side by side gets it split off.
+#                             With <dir> and <command> it runs that command
+#                             there, as the restore of Claude's sessions opens
+#                             each pane of a stack after its first (claude.bash)
+#   add <pane> [<dir> <command>]
+#                             open a new pane into the pane's stack
 #   sync <header>             bring a stack in line with its panes: forget the
 #                             closed ones, open another when the open one
 #                             closed, unstack a stack left with one, and keep
@@ -100,12 +105,15 @@ park() {
 # A new pane, folded: a window opened in session <session> right after its
 # window <index>, as a pane split off there would be, in the same directory
 # and with that session's environment, and moved to the stacks session in the
-# same call, so that no client shows it there. add and stack bring it in with
-# swap-pane, as Ctrl+Tab opens a folded pane: split off the pane it opens
-# under, the new pane showed at half that pane's height, then moved up under
-# the header as that pane folded.
+# same call, so that no client shows it there; with <dir> and <command>, it
+# runs that command there. add and stack bring it in with swap-pane, as
+# Ctrl+Tab opens a folded pane: split off the pane it opens under, the new
+# pane showed at half that pane's height, then moved up under the header as
+# that pane folded.
 fresh() {
-  set -- new-window -d -a -t "$1:$2" -P -F '#{pane_id}' \; move-window -d -s "$1:$(($2 + 1))" -t =stacks:
+  fresh_dir=$3 fresh_cmd=$4
+  set -- new-window -d -a -t "$1:$2" -P -F '#{pane_id}' ${fresh_dir:+-c "$fresh_dir"} ${fresh_cmd:+"$fresh_cmd"} \; \
+    move-window -d -s "$1:$(($2 + 1))" -t =stacks:
   if tmux has-session -t =stacks 2>/dev/null; then
     new=$(tmux "$@")
   else
@@ -130,9 +138,9 @@ borders() {
 # Stack the pane's column, the pane open; a pane alone in its column stacks
 # with a new pane below, the one open. With <below> (M-h), the pane gets a new
 # pane under it instead when its column holds others, side by side, or when it
-# floats.
+# floats. Either new pane runs <command> in <dir> when given (below).
 stack() {
-  pane=$1 client=$2 below=$3
+  pane=$1 client=$2 below=$3 run_dir=$4 run_cmd=$5
   read -r left width height floating zoomed window session index <<EOF
 $(tmux display -p -t "$pane" '#{pane_left} #{pane_width} #{pane_height} #{pane_floating_flag} #{window_zoomed_flag} #{window_id} #{session_id} #{window_index}')
 EOF
@@ -162,7 +170,7 @@ EOF
     # what the P loop finds for its id. A call that fails takes the new pane
     # back. The header, started in that call, first reads the stack once the
     # call is done, and so needs no event.
-    new=$(fresh "$session" "$index") || return 0
+    new=$(fresh "$session" "$index" "$run_dir" "$run_cmd") || return 0
     active='#{P:#{?pane_active,#{pane_id},}}'
     tmux resize-window -t "$new" -x "$width" -y "$((height - 3))" \; \
       split-window -v -b -l 2 -t "$pane" "exec sh '$dir/stack-header.sh'" \; \
@@ -175,7 +183,7 @@ EOF
     # A column Alt+Shift+Z unstacked, or a floating pane, which is in none:
     # the pane below splits off, 8 lines high, as before stacks were the
     # default.
-    tmux split-window -v -l 8 -t "$pane"
+    tmux split-window -v -l 8 -t "$pane" ${run_dir:+-c "$run_dir"} ${run_cmd:+"$run_cmd"}
     return 0
   else
     open=$pane
@@ -231,15 +239,16 @@ toggle() {
 }
 
 # M-h. Stacks are the default: in a stack the new pane goes into it, and from
-# a pane alone in its column it makes a stack of the two (stack).
+# a pane alone in its column it makes a stack of the two (stack). The new pane
+# runs <command> in <dir> when given.
 below() {
   pane=$1
   head=$(opt "$pane" @stack_head)
   if [ "$head" ] && alive "$head"; then
-    add "$pane"
+    add "$pane" "$2" "$3"
   else
     [ "$head" ] && tmux set -pu -t "$pane" @stack_head
-    stack "$pane" '' below
+    stack "$pane" '' below "$2" "$3"
   fi
 }
 
@@ -247,13 +256,13 @@ below() {
 # opens folded (fresh) and comes in in the open pane's place as Ctrl+Tab
 # opens one, in the call that makes the header a line higher, its window
 # first made the size the open pane then has. A call that fails takes the new
-# pane back.
+# pane back. The new pane runs <command> in <dir> when given.
 add() {
   open=$1
   read -r width height session index head <<EOF
 $(tmux display -p -t "$open" '#{pane_width} #{pane_height} #{session_id} #{window_index} #{@stack_head}')
 EOF
-  new=$(fresh "$session" "$index") || return 0
+  new=$(fresh "$session" "$index" "$2" "$3") || return 0
   members=''
   for m in $(opt "$head" @stack_members); do
     members="$members $m"
