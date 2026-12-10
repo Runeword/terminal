@@ -1,13 +1,17 @@
 #!/bin/sh
 # A stack's header (stack.sh), the pane it runs in: the titles of the stack's
-# panes, one per line, the open pane's on the middle line, the next pane's
-# right above it and the previous pane's right under it, the others going on
-# round the stack from those, up from the next and down from the previous.
-# With an even count the open pane's is the lower of the two middle lines: in
-# a stack of two, the last, right above the open pane. In a window that holds
-# only the stack, Ctrl+Tab opens the folded pane on the line above the open
-# one's and Ctrl+Shift+Tab the one on the line under it, the top line in a
-# stack of two, each title going a line down or up, round the list. The open
+# panes, one per line, in the stack's order from the top, as its panes were
+# in the column, round the stack: the open pane's on the middle line, the
+# previous pane's right above it and the next pane's right under it, the
+# others going on round the stack from those, up from the previous and down
+# from the next. With an even count the open pane's is the lower of the two
+# middle lines: in a stack of two, the last, right above the open pane. In a
+# window that holds only the stack, Ctrl+Tab opens the folded pane on the
+# line under the open one's, the top line in a stack of two, and
+# Ctrl+Shift+Tab the one on the line above it, each title going a line up or
+# down, round the list, as Ctrl+Tab goes down a column of panes unstacked.
+# The list went the other way, the next pane's title right above the open
+# pane's, so that Ctrl+Tab went up it, the inverse of the column. The open
 # pane's title was the last line in a stack of any size, the folded ones'
 # going back round the stack above it, the previous pane's at the top, where
 # Ctrl+Tab sent the pane it left. Each title starts with its pane's number,
@@ -123,17 +127,18 @@ while :; do
         unsynced = members != "" && !(count >= 2 && here && kept == members && (zoomed == 1 || height == count))
         # The open pane (k) on line mid, the middle one, or the lower of the
         # two in the middle, the last in a stack of two; each line a pane
-        # further back round the stack than the line above it: the next pane
-        # right above the open one, the one after it above that, and the
-        # previous pane right under it. An open pane missing from the stack
-        # leaves them all, the last at the top, and no open line (mid 0).
+        # further on round the stack than the line above it: the previous
+        # pane right above the open one, the one before it above that, and
+        # the next pane right under it. An open pane missing from the stack
+        # leaves them all in their order, the first at the top, and no open
+        # line (mid 0).
         # Each line is erased first, from its start, so that a shorter title
         # leaves nothing of the one it replaces: an erase after the title
         # would take a last column it reached.
         for (k = 1; k <= n; k++) if (m[k] == open) break
         mid = (k <= n) ? int(n / 2) + 1 : 0
         for (i = 1; i <= n; i++) {
-          j = ((k - 1 + mid - i) % n + n) % n + 1
+          j = mid ? ((k - 1 + i - mid) % n + n) % n + 1 : i
           printf "\033[%d;1H\033[2K%s %d%s", i, (i == mid && active[open]) ? white : text, j, titled(m[j])
           if (i != mid && busy[m[j]]) working = 1
         }
