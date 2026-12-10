@@ -90,10 +90,10 @@ pkgs.symlinkJoin (finalAttrs: {
           replacements = { inherit zsh; };
         };
         claude = {
-          description = "Each claude chord hands nix run of the claude flake, by nix's full path, the profile, claude's arguments as typed and what this shell set (a credential first, extra hosts, CLAUDE_SANDBOX=0, a live tree), the pickers add their plugins on top of the defaults or alone and run the flake's programs by store path, a window whose launch fails stays open, detached or not, while one it ran in closes, the pane chord runs claude in the shell it was typed in, and the reviews, the openshell chords, the session tools and ca launch what was asked";
+          description = "Each claude chord hands nix run of the claude flake, by nix's full path, the profile, claude's arguments as typed and what this shell set (a credential first, extra hosts, CLAUDE_SANDBOX=0, a live tree), the pickers add their plugins on top of the defaults or alone and run the flake's programs by store path, a window whose launch fails stays open, detached or not, while one it ran in closes, the pane chord runs claude in the shell it was typed in, the openshell session's connection picker opens with every connection marked in the real fzf, and the reviews, the openshell chords, the session tools and ca launch what was asked";
           replacements = {
             inherit zsh leaderAliases;
-            inherit (pkgs) jq tmux;
+            inherit (pkgs) fzf jq tmux;
           };
         };
         git = {
