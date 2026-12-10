@@ -321,6 +321,87 @@ else
   esac
 fi
 
+# The connection picker of an OpenShell session (leader cos, an eval row)
+# prints the session's nix run line after openshell-nix's variables: a
+# picked firebase comes outside a Firebase project too, and what was left
+# out is off, its provider variable set empty. A stand-in fzf picks what
+# STUB_PICKS lists, one per line, or leaves with escape's status, 130, when
+# it lists nothing.
+osconnect='. @zsh@/.config/shell/functions/claude.bash
+  fzf() { [ -n "$STUB_PICKS" ] || return 130; printf "%s\n" "$STUB_PICKS"; }
+  __claude_openshell_connect claude-session'
+osline="nix run 'git+file://$TMPDIR/oshome/openshell-nix?ref=main#claude-session' "
+case "$(HOME=$TMPDIR/oshome STUB_PICKS=firebase @zsh@/bin/zsh -f -c "$osconnect")" in
+  "OPENSHELL_CLAUDE_FIREBASE=1 OPENSHELL_CLAUDE_JIRA_PROVIDER= OPENSHELL_CLAUDE_GITHUB_PROVIDER= $osline")
+    ok "the OpenShell connection picker gives a session the picked firebase, outside a Firebase project too, and leaves jira and gh out"
+    ;;
+  *) fail "the OpenShell connection picker does not give a session firebase alone: $(HOME=$TMPDIR/oshome STUB_PICKS=firebase @zsh@/bin/zsh -f -c "$osconnect")" ;;
+esac
+case "$(HOME=$TMPDIR/oshome STUB_PICKS=$'jira\ngh' @zsh@/bin/zsh -f -c "$osconnect")" in
+  "OPENSHELL_CLAUDE_FIREBASE_PROVIDER= $osline")
+    ok "the OpenShell connection picker gives a session the picked jira and gh, and leaves firebase out"
+    ;;
+  *) fail "the OpenShell connection picker does not give a session jira and gh alone: $(HOME=$TMPDIR/oshome STUB_PICKS=$'jira\ngh' @zsh@/bin/zsh -f -c "$osconnect")" ;;
+esac
+if [ -z "$(HOME=$TMPDIR/oshome STUB_PICKS='' @zsh@/bin/zsh -f -c "$osconnect")" ]; then
+  ok "escape in the OpenShell connection picker prints nothing, so the chord runs nothing"
+else
+  fail "the OpenShell connection picker prints a line to run after escape"
+fi
+# The line it prints, run by zsh as the chord runs it, hands nix run of the
+# session those variables: the stand-in nix saves what it was handed.
+osconnectrun='. @zsh@/.config/shell/functions/claude.bash
+  fzf() { printf "firebase\n"; }
+  eval "$(__claude_openshell_connect claude-session)"'
+launched "$osconnectrun" OPENSHELL_NIX="$TMPDIR/oshome/openshell-nix"
+if handed OPENSHELL_CLAUDE_FIREBASE=1 OPENSHELL_CLAUDE_JIRA_PROVIDER= OPENSHELL_CLAUDE_GITHUB_PROVIDER= &&
+  ! grep -q '^OPENSHELL_CLAUDE_FIREBASE_PROVIDER=' "$HOME/stub/out/env" &&
+  [ "$(cat "$HOME/stub/out/argv")" = "run
+git+file://$TMPDIR/oshome/openshell-nix?ref=main#claude-session" ]; then
+  ok "the OpenShell connection picker's line hands nix run of the session the variables of what was picked"
+else
+  fail "the OpenShell connection picker's line does not hand nix run of the session its variables: $(grep '^OPENSHELL_' "$HOME/stub/out/env" | tr '\n' ' ')"
+fi
+# Through the real fzf, in a tmux pane: the picker opens with every
+# connection marked, so enter keeps them all; shift-tab on each of the three
+# unmarks it, under fzf's own bindings (toggle) as under the terminal's
+# (deselect), and enter with none marked keeps none, where fzf would hand
+# back the row under the cursor. The keys go once fzf shows the three marked,
+# and the line is read once written, 10 s at most for each.
+ospicked() {
+  local out=$TMPDIR/ospicked key
+  rm -f "$out" "$out.tmp"
+  @tmux@/bin/tmux -L claude -f /dev/null new-session -d -s p -x 80 -y 24 \
+    "env PATH=@fzf@/bin:\$PATH SHELL=@zsh@/bin/zsh HOME=$TMPDIR/oshome @zsh@/bin/zsh -f -c '. @zsh@/.config/shell/functions/claude.bash; __claude_openshell_connect claude-session >$out.tmp; mv $out.tmp $out'"
+  for _ in $(seq 100); do
+    @tmux@/bin/tmux -L claude capture-pane -p -t p | grep -qF '(3)' && break
+    sleep 0.1
+  done
+  for key; do
+    @tmux@/bin/tmux -L claude send-keys -t p "$key"
+  done
+  for _ in $(seq 100); do
+    [ -e "$out" ] && break
+    sleep 0.1
+  done
+  # Gone already, as a rule: the server ends with the pane, once the picker
+  # has printed.
+  @tmux@/bin/tmux -L claude kill-server 2>/dev/null || true
+  cat "$out" 2>/dev/null
+}
+case "$(ospicked Enter)" in
+  "OPENSHELL_CLAUDE_FIREBASE=1 $osline")
+    ok "the OpenShell connection picker opens with every connection marked, so enter gives the session firebase, jira and gh"
+    ;;
+  *) fail "enter in the OpenShell connection picker, as it opens, does not give the session every connection: $(ospicked Enter)" ;;
+esac
+case "$(ospicked BTab BTab BTab Enter)" in
+  "OPENSHELL_CLAUDE_FIREBASE_PROVIDER= OPENSHELL_CLAUDE_JIRA_PROVIDER= OPENSHELL_CLAUDE_GITHUB_PROVIDER= $osline")
+    ok "with every connection unmarked, enter in the OpenShell connection picker gives the session none"
+    ;;
+  *) fail "with every connection unmarked, enter in the OpenShell connection picker does not give the session none: $(ospicked BTab BTab BTab Enter)" ;;
+esac
+
 # The session eraser (leader cx) hands every marked session to one
 # `claude-sessions rm -ask`, the claude flake's, by store path, which asks
 # about them all at once. A stand-in fzf, given --multi, marks every row
