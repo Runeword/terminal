@@ -349,6 +349,46 @@ __claude_openshell() {
   printf "nix run '%s#%s'%s \n" "$flake" "$1" "${2:+ $2}"
 }
 
+# The connections of an OpenShell session (leader cos), picked with fzf as
+# __claude_connect picks a plain session's: firebase, jira and gh. All three
+# start marked, so enter gives the session every one; shift-tab unmarks one
+# and tab marks it again (FZF_DEFAULT_OPTS, in variables.sh), and enter with
+# none marked gives it none, where fzf would hand back the row under the
+# cursor. As an openshell chord, it prints the line to run:
+# openshell-nix's variables, then __claude_openshell's nix run of the app $1,
+# with the rest of the line, $2. A picked firebase sets
+# OPENSHELL_CLAUDE_FIREBASE=1, so the sandbox has Firebase outside a Firebase
+# project too, with the gateway's firebase provider, which openshell-nix
+# makes from claude/firebase-sa-key in pass the first time; a picked jira or
+# gh is the gateway's jira or github provider, if it has one. One left out
+# sets its provider variable empty, which openshell-nix takes for none.
+# Escape prints nothing, so the chord runs nothing.
+#   __claude_openshell_connect claude-session
+__claude_openshell_connect() {
+  local selected c line words firebase=0 jira=0 gh=0 enter
+  # With none marked, fzf gives way to true, which prints nothing. fzf runs
+  # the test, where it sets FZF_SELECT_COUNT.
+  enter="enter:transform:[ \"\$FZF_SELECT_COUNT\" -gt 0 ] && echo accept || echo 'become(true)'"
+  selected=$(printf '%s\n' firebase jira gh |
+    eval fzf --multi "$__CLAUDE_FZF" "--header='connections'" --bind=load:select-all "--bind=$(printf %q "$enter")") || return 0
+  while IFS= read -r c; do
+    case "$c" in
+      firebase) firebase=1 ;;
+      jira) jira=1 ;;
+      gh) gh=1 ;;
+    esac
+  done <<<"$selected"
+  if [ "$firebase" = 1 ]; then
+    words="OPENSHELL_CLAUDE_FIREBASE=1 "
+  else
+    words="OPENSHELL_CLAUDE_FIREBASE_PROVIDER= "
+  fi
+  [ "$jira" = 1 ] || words="${words}OPENSHELL_CLAUDE_JIRA_PROVIDER= "
+  [ "$gh" = 1 ] || words="${words}OPENSHELL_CLAUDE_GITHUB_PROVIDER= "
+  line=$(__claude_openshell "$@") || return 1
+  printf '%s%s\n' "$words" "$line"
+}
+
 # The review in a throwaway OpenShell sandbox (leader cor), by openshell-nix's
 # claude-review: it copies the repository you are in into the sandbox and runs
 # the claude command it is handed there, as typed. Two pickers choose the
