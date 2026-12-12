@@ -13,7 +13,7 @@ sep=$(printf '\302\240')
 secret='. @zsh@/.config/shell/functions/gcloud.bash
   gcloud() { print -r -- "$* <$(cat)>"; }
   __gcloud_secret_set name'
-if @leaderAliases@/bin/leader-aliases @zsh@/.config/shell/leader.conf |
+if @leaderAliases@/bin/leader-aliases @zsh@/.config/leader-aliases/leader.conf |
   awk -F "$sep" '$5 == "__gcloud_secret_set <secret>" { found = 1 } END { exit !found }' &&
   grep -q 'read -rs' @zsh@/.config/shell/functions/gcloud.bash &&
   [ "$(echo s3cret | @zsh@/bin/zsh -f -c "$secret" 2>/dev/null)" = "secrets versions add name --data-file=- <s3cret>" ]; then
@@ -28,7 +28,7 @@ project='. @zsh@/.config/shell/functions/gcloud.bash
   gcloud() { [ "$1" = projects ] && print -l a-1 b-2 || print -r -- "$*"; }
   fzf() { tail -n 1; }
   __gcloud_project_set'
-if @leaderAliases@/bin/leader-aliases @zsh@/.config/shell/leader.conf |
+if @leaderAliases@/bin/leader-aliases @zsh@/.config/leader-aliases/leader.conf |
   awk -F "$sep" '$5 == "__gcloud_project_set" && $6 == "run" { found = 1 } END { exit !found }' &&
   [ "$(@zsh@/bin/zsh -f -c "$project" 2>/dev/null)" = "config set project b-2" ]; then
   ok "gc's project › set sets the project picked in fzf"
