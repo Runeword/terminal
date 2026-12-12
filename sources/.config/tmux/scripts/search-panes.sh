@@ -23,7 +23,7 @@
 #   search-panes.sh list                     its rows, tab-separated: pane,
 #                                            line, row, rows, window, text
 #   search-panes.sh preview <pane> <row> <rows>
-#   search-panes.sh jump <pane> <line>
+#   search-panes.sh jump <pane> [<line>]     no line: the pane itself
 #
 # A pane's lines and screen rows are both counted from 0 at the top of its
 # history: <line> is the line's place among the lines, <row> its first screen
@@ -129,6 +129,9 @@ jump() {
   fi
   # -Z: a zoomed window stays zoomed, on the pane.
   tmux switch-client -Z -t "$pane" || return 0
+  # No line: the pane itself (the pane search, when its title, names or
+  # place matched).
+  [ -n "$line" ] || return 0
   # The line's first row as the pane is now, at the client's size.
   row=$(tmux capture-pane -p -F -S - -E - -t "$pane" | awk -v line="$line" '
     !open && n++ == line { print NR - 1; exit }
