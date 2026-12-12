@@ -9,15 +9,17 @@ let
   config = files.mkConfig "zsh-config" [
     ".config/zsh"
     ".config/shell"
+    ".config/leader-aliases"
     ".config/readline"
     ".config/direnv"
   ];
   # Tools only the tests use. The leader-key picker (the
   # .config/zsh/plugins/leader-aliases plugin) renders the bundled
-  # .config/shell/leader.conf through leader-aliases, and leader-aliases-edit
-  # lines it up with it; Shift+Tab's search (.config/shell/scripts/fm_rg.sh)
-  # matches through fm-query; gl's and gda/gdc/gdd's rows (log-rows,
-  # path-rows) and gl's file tree come from hunk-pick.
+  # .config/leader-aliases/leader.conf through leader-aliases, and
+  # leader-aliases-edit lines it up with it; Shift+Tab's search
+  # (.config/shell/scripts/fm_rg.sh) matches through fm-query; gl's and
+  # gda/gdc/gdd's rows (log-rows, path-rows) and gl's file tree come from
+  # hunk-pick.
   leaderAliases = import ../../packages/leader-aliases { inherit pkgs; };
   fmQuery = import ../../packages/fm-query { inherit pkgs; };
   hunkPick = import ../../packages/git/hunk-pick { inherit pkgs; };
