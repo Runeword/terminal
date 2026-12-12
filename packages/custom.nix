@@ -40,4 +40,10 @@
   # PATH from alacritty, and run-shell invokes it by bare name. Its model makes
   # the tools closure 1.3 GB larger.
   (import ./tmux-session-name { inherit pkgs; })
+  # The steps of tmux's stacked panes (M-h, Alt+Shift+Z, a header's sync and
+  # release) and their headers, which sources/.config/tmux/scripts/stack.sh
+  # and stack-header.sh hand over to wherever the tmux server's PATH has it.
+  # Here so it lands in packages.tools: the tmux server gets that PATH from
+  # alacritty.
+  (import ./tmux-stack { inherit pkgs; })
 ]
