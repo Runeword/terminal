@@ -8,6 +8,8 @@ A Nix flake that builds a reproducible Alacritty terminal, bundled with a curate
 
 Enter the dev shell first (`nix develop` — direnv will do it automatically via `.envrc`). Its helpers (`dev`, which is `build` then `run`, `bdl`, `tools`, `smoke`, `watch`) are defined in `devshells/terminal.nix`; `h` prints the list.
 
+Each wrapper is a package of its own too, to build or try one without the terminal and every other tool: `nix build .#tmux`, or `nix run .#tmux -- -L try` for a tmux server on a socket of its own (`env -u TMUX` first from inside tmux); its checks alone are `nix build .#checks.<system>.tmux` and its other `tmux-*` checks (Testing, below).
+
 `lefthook run pre-commit` runs the git hooks locally. Not a dry run: the `auto-commit` job commits whatever is staged.
 
 ## Architecture
