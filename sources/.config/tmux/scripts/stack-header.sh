@@ -32,6 +32,9 @@
 # event comes; a stack the read finds out of line with its panes goes to
 # stack.sh sync first, which brings it in line, and may end it, and this pane
 # with it.
+# It is tmux-stack's header, the same in Go, wherever the tmux server's PATH
+# has it (stack.sh says when this shell runs instead).
+command -v tmux-stack >/dev/null 2>&1 && exec tmux-stack header
 dir=${0%/*}
 self=$TMUX_PANE
 open='' tmp=''
