@@ -20,6 +20,20 @@
     expr = terminal ? passthru.tests.smoke;
     expected = true;
   };
+  # The keys tmux wants from a terminal are one table (wrappers/tmux/keys.nix),
+  # which kitty takes as the include the tmux wrapper ships and Alacritty as
+  # the block of alacritty.toml's bindings between its keys.nix markers: the
+  # block has to be the table's, which keys-sync writes after an edit.
+  testAlacrittyKeysFollowTmuxTable = {
+    expr =
+      let
+        lines = lib.splitString "\n" (builtins.readFile ../sources/.config/alacritty/alacritty.toml);
+        begin = lib.lists.findFirstIndex (l: lib.hasPrefix "  # keys.nix begin" l) null lines;
+        end = lib.lists.findFirstIndex (l: l == "  # keys.nix end") null lines;
+      in
+      lib.concatStringsSep "\n" (lib.sublist (begin + 1) (end - begin - 1) lines);
+    expected = wrappers.tmux.passthru.keys.alacritty;
+  };
   # The `h` help print (devshells/default.nix) is generated from every owned
   # sub-shell's helper registry: no command is documented twice. That a helper
   # defined in another sub-shell is picked up at all, testTerminalHelpersLeaveDirenv
