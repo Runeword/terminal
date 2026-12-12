@@ -50,15 +50,19 @@
 set -f
 
 # These steps and the header (stack-header.sh) are tmux-stack's, the same in
-# Go (packages/tmux-stack), wherever the tmux server's PATH has it, as the
-# terminal's tools put it there: this script and stack-header.sh hand over to
-# it whole, and run their own shell only for a server whose PATH hasn't it,
-# one started before the rebuild that brought it, until it restarts or its
-# PATH names it (tmux set-environment -g PATH). A server's steps so all go
-# one way; a header drawing in shell when its PATH changed draws on in shell
-# until its stack ends. The shell goes once no server runs it and the restore
-# of Claude's sessions (claude.bash) calls tmux-stack itself.
-command -v tmux-stack >/dev/null 2>&1 && exec tmux-stack "$@"
+# Go (packages/tmux-stack), which the tmux wrapper puts on its server's PATH:
+# this script and stack-header.sh hand over to it whole. They run their own
+# shell for a server whose PATH hasn't it, one started before the rebuild
+# that brought it, until it restarts or its PATH names it (tmux
+# set-environment -g PATH), and for one whose environment sets TMUX_STACK to
+# shell: tmux set-environment -g TMUX_STACK shell takes a running server back
+# to the shell, and the tests run it so (tmux-stack-shell). A server's steps
+# so all go one way; a header drawing in one when the switch came draws on in
+# it until its stack ends. The shell goes once no server runs it and the
+# restore of Claude's sessions (claude.bash) calls tmux-stack itself.
+if [ "${TMUX_STACK:-}" != shell ] && command -v tmux-stack >/dev/null 2>&1; then
+  exec tmux-stack "$@"
+fi
 
 dir=${0%/*}
 step=$1
