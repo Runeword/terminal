@@ -36,14 +36,17 @@
   # model (Qwen3.5 2B through llama.cpp, both pinned in its default.nix) from
   # each pane's program, folder, git branch and title; the status line shows
   # the current session's label after the session numbers
-  # (sources/.config/tmux/tmux.conf, whose hooks and M-N run it). Here so it lands in packages.tools: the tmux server gets that
-  # PATH from alacritty, and run-shell invokes it by bare name. Its model makes
-  # the tools closure 1.3 GB larger.
+  # (sources/.config/tmux/tmux.conf, whose hooks and M-N run it, by bare
+  # name). The tmux wrapper puts it on its server's PATH itself
+  # (wrappers/tmux, helpers); here it is on the terminal's too, which hands it
+  # to a tmux server started before the rebuild that brought it (tmux
+  # set-environment -g PATH "$PATH"). Its model makes the closure 1.3 GB
+  # larger.
   (import ./tmux-session-name { inherit pkgs; })
   # The steps of tmux's stacked panes (M-h, Alt+Shift+Z, a header's sync and
   # release) and their headers, which sources/.config/tmux/scripts/stack.sh
-  # and stack-header.sh hand over to wherever the tmux server's PATH has it.
-  # Here so it lands in packages.tools: the tmux server gets that PATH from
-  # alacritty.
+  # and stack-header.sh hand over to. The tmux wrapper puts it on its server's
+  # PATH itself (wrappers/tmux, helpers); here it is on the terminal's too,
+  # for a tmux server started before the rebuild that brought it, as above.
   (import ./tmux-stack { inherit pkgs; })
 ]
