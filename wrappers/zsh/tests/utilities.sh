@@ -13,7 +13,7 @@ sep=$(printf '\302\240')
 copy='. @zsh@/.config/shell/functions/utilities.sh
   __copy() { cat > "$HOME/copied"; }
   cd / && __copy_path'
-if @leaderAliases@/bin/leader-aliases @zsh@/.config/shell/leader.conf |
+if @leaderAliases@/bin/leader-aliases @zsh@/.config/leader-aliases/leader.conf |
   awk -F "$sep" '$1 ~ /^yp +$/ && $5 == "__copy_path" && $6 == "run" { found = 1 } END { exit !found }' &&
   [ "$(@zsh@/bin/zsh -f -c "$copy")" = / ] &&
   [ "$(
