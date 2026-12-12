@@ -215,7 +215,7 @@ gpn='. @zsh@/.config/shell/functions/git.bash
   gh() { echo "$GH_TOKEN $*" >> "$HOME/gpn/gh"; echo https://github.com/a/proj; }
   __git_create_github_repo'
 gpn_in() { (cd "$HOME/gpn/$1" && PATH=@git@/bin:$PATH @zsh@/bin/zsh -f -c "$gpn" >/dev/null 2>&1); }
-if @leaderAliases@/bin/leader-aliases @zsh@/.config/shell/leader.conf |
+if @leaderAliases@/bin/leader-aliases @zsh@/.config/leader-aliases/leader.conf |
   awk -F "$sep" '$1 ~ /^gpn +$/ && $5 == "__git_create_github_repo" && $6 == "insert" { found = 1 } END { exit !found }' &&
   gpn_in proj &&
   [ "$(cat "$HOME/gpn/gh")" = "gh-test repo create proj --private" ] &&
@@ -275,7 +275,7 @@ for _ in $(seq 50); do
   [ "$(wc -l <"$HOME/gg/opened")" -ge 3 ] && break
   sleep 0.1
 done 2>/dev/null
-if @leaderAliases@/bin/leader-aliases @zsh@/.config/shell/leader.conf |
+if @leaderAliases@/bin/leader-aliases @zsh@/.config/leader-aliases/leader.conf |
   awk -F "$sep" '$1 ~ /^gg +$/ && $5 == "__git_open_github" && $6 == "run" { found = 1 } END { exit !found }' &&
   [ "$(sort "$HOME/gg/opened" 2>/dev/null)" = "https://github.com/a/proj
 https://github.com/a/proj/commits/main
