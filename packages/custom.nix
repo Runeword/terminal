@@ -49,4 +49,10 @@
   # PATH itself (wrappers/tmux, helpers); here it is on the terminal's too,
   # for a tmux server started before the rebuild that brought it, as above.
   (import ./tmux-stack { inherit pkgs; })
+  # The pane search behind Alt+?, which finds a pane from a few words by its
+  # titles, folders and AI names and what it printed lately, by the words and
+  # by what they mean (a 23 MB model and ONNX Runtime, pinned in its
+  # default.nix). The tmux wrapper puts it on its server's PATH itself; here
+  # it is on the terminal's too, as above.
+  (import ./tmux-pane-search { inherit pkgs; })
 ]
