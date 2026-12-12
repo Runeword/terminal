@@ -3,14 +3,14 @@
 # in ../default.nix before the check runs this file.
 # SC2016 is off: the single-quoted code is for the zsh under test to expand.
 #
-# The leader key (the leader-aliases plugin and shell/leader.conf): the
-# table renders, the picker reuses its rows and runs each kind of chord, and
-# ol edits the table in a copy.
+# The leader key (the leader-aliases plugin and leader-aliases/leader.conf):
+# the table renders, the picker reuses its rows and runs each kind of chord,
+# and ol edits the table in a copy.
 
 # A leader.conf that fails to render leaves every chord dead, so check
 # the fields the widget reads (raw command, mode) for a known chord.
 sep=$(printf '\302\240')
-if @leaderAliases@/bin/leader-aliases @zsh@/.config/shell/leader.conf |
+if @leaderAliases@/bin/leader-aliases @zsh@/.config/leader-aliases/leader.conf |
   awk -F "$sep" '$1 ~ /^gt +$/ && $5 == "git status" && $6 == "run" { found = 1 } END { exit !found }'; then
   ok "bundled leader.conf renders and binds gt to git status"
 else
@@ -21,7 +21,7 @@ fi
 # reuses the rows, a resize or an edited table renders them again. A
 # stand-in leader-aliases counts the renders.
 mkdir -p "$HOME/leader/bin"
-cp @zsh@/.config/shell/leader.conf "$HOME/leader/leader.conf"
+cp @zsh@/.config/leader-aliases/leader.conf "$HOME/leader/leader.conf"
 chmod u+w "$HOME/leader/leader.conf"
 printf '#!/bin/sh\necho >> "%s"\nexec %s "$@"\n' "$HOME/leader/renders" @leaderAliases@/bin/leader-aliases >"$HOME/leader/bin/leader-aliases"
 chmod +x "$HOME/leader/bin/leader-aliases"
