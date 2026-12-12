@@ -15,7 +15,7 @@ hm_generations='. @zsh@/.config/shell/functions/nix.sh
   home-manager() { print -l "2026-01-02 00:00 : id 2 -> /nix/store/b (current)" "2026-01-01 00:00 : id 1 -> /nix/store/a"; }
   fzf() { cat > "$HOME/offered-hm"; }
   __home_manager_generation_remove'
-if @leaderAliases@/bin/leader-aliases @zsh@/.config/shell/leader.conf |
+if @leaderAliases@/bin/leader-aliases @zsh@/.config/leader-aliases/leader.conf |
   awk -F "$sep" '$1 ~ /^hgr +$/ && $5 == "__home_manager_generation_remove" && $6 == "run" { found = 1 } END { exit !found }' &&
   {
     @zsh@/bin/zsh -f -c "$hm_generations"
@@ -34,7 +34,7 @@ nixos_generations='. @zsh@/.config/shell/functions/nix.sh
   nix-env() { print -l " 1   2026-01-01 00:00:00   " " 2   2026-01-02 00:00:00   (current)"; }
   fzf() { cat > "$HOME/offered"; }
   __nixos_generation_remove'
-if @leaderAliases@/bin/leader-aliases @zsh@/.config/shell/leader.conf |
+if @leaderAliases@/bin/leader-aliases @zsh@/.config/leader-aliases/leader.conf |
   awk -F "$sep" '$1 ~ /^ngr +$/ && $5 == "__nixos_generation_remove" && $6 == "run" { found = 1 } END { exit !found }' &&
   {
     @zsh@/bin/zsh -f -c "$nixos_generations"
@@ -56,7 +56,7 @@ clean_all='. @zsh@/.config/shell/functions/nix.sh
 cleaned="nix-env -p /state/nix/profiles/home-manager --delete-generations old; "
 cleaned+="sudo nix-collect-garbage --verbose --delete-old; "
 cleaned+="sudo /run/current-system/bin/switch-to-configuration boot; "
-if @leaderAliases@/bin/leader-aliases @zsh@/.config/shell/leader.conf |
+if @leaderAliases@/bin/leader-aliases @zsh@/.config/leader-aliases/leader.conf |
   awk -F "$sep" '$1 ~ /^na +$/ && $5 == "__nix_garbage_clean_all" && $6 == "run" { found = 1 } END { exit !found }' &&
   [ "$(@zsh@/bin/zsh -f -c "$clean_all")" = "$cleaned" ]; then
   ok "na deletes the old home-manager generations, then root's, collects the garbage and refreshes the boot menu"
@@ -74,7 +74,7 @@ chmod +x "$HOME/direnv/bin/nix-direnv-reload"
 reload='. @zsh@/.config/shell/functions/nix.sh
   direnv() { print -r -- "direnv $*"; }
   __direnv_reload'
-if @leaderAliases@/bin/leader-aliases @zsh@/.config/shell/leader.conf |
+if @leaderAliases@/bin/leader-aliases @zsh@/.config/leader-aliases/leader.conf |
   awk -F "$sep" '$1 ~ /^dr +$/ && $5 == "__direnv_reload" && $6 == "run" { found = 1 } END { exit !found }' &&
   [ "$(PATH=$HOME/direnv/bin:$PATH @zsh@/bin/zsh -f -c "$reload")" = nix-direnv-reload ] &&
   [ "$(@zsh@/bin/zsh -f -c "$reload")" = "direnv reload" ]; then
@@ -179,7 +179,7 @@ elif [ -z "$fcout" ] &&
 else
   fail "fc does not say why it can't list a flake's commits: $(cat "$TMPDIR/fc.err")"
 fi
-if @leaderAliases@/bin/leader-aliases @zsh@/.config/shell/leader.conf |
+if @leaderAliases@/bin/leader-aliases @zsh@/.config/leader-aliases/leader.conf |
   awk -F "$sep" '$1 ~ /^fc +$/ && $5 == "__flake_run_commit #LINE" && $6 == "run" { found = 1 } END { exit !found }'; then
   ok "the bundled leader.conf runs __flake_run_commit on the typed line with fc"
 else
