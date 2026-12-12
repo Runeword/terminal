@@ -1,0 +1,169 @@
+{
+ "cases": [
+  {
+   "text": "Hello, world!",
+   "ids": [
+    101,
+    7592,
+    1010,
+    2088,
+    999,
+    102
+   ]
+  },
+  {
+   "text": "openshell launch menu",
+   "ids": [
+    101,
+    7480,
+    18223,
+    4888,
+    12183,
+    102
+   ]
+  },
+  {
+   "text": "git rebase --onto main~3 feature/x",
+   "ids": [
+    101,
+    21025,
+    2102,
+    2128,
+    15058,
+    1011,
+    1011,
+    3031,
+    2364,
+    1066,
+    1017,
+    3444,
+    1013,
+    1060,
+    102
+   ]
+  },
+  {
+   "text": "café naïve Ünïcödé",
+   "ids": [
+    101,
+    7668,
+    15743,
+    27260,
+    102
+   ]
+  },
+  {
+   "text": "snake_case and camelCase-words 12.5% $HOME/.config",
+   "ids": [
+    101,
+    7488,
+    1035,
+    2553,
+    1998,
+    19130,
+    18382,
+    1011,
+    2616,
+    2260,
+    1012,
+    1019,
+    1003,
+    1002,
+    2188,
+    1013,
+    1012,
+    9530,
+    8873,
+    2290,
+    102
+   ]
+  },
+  {
+   "text": "中文字符 mixed",
+   "ids": [
+    101,
+    1746,
+    1861,
+    100,
+    100,
+    3816,
+    102
+   ]
+  },
+  {
+   "text": "tabs\tand\nnewlines",
+   "ids": [
+    101,
+    21628,
+    2015,
+    1998,
+    2047,
+    12735,
+    102
+   ]
+  },
+  {
+   "text": "⏺ Build passed: 42 tests (0.3s)",
+   "ids": [
+    101,
+    100,
+    3857,
+    2979,
+    1024,
+    4413,
+    5852,
+    1006,
+    1014,
+    1012,
+    1017,
+    2015,
+    1007,
+    102
+   ]
+  },
+  {
+   "text": "supercalifragilisticexpialidociousnesssupercalifragilisticexpialidociousnesssupercalifragilisticexpialidociousness",
+   "ids": [
+    101,
+    100,
+    102
+   ]
+  },
+  {
+   "text": "",
+   "ids": [
+    101,
+    102
+   ]
+  },
+  {
+   "text": "Represent this sentence for searching relevant passages: openshell launch menu",
+   "ids": [
+    101,
+    5050,
+    2023,
+    6251,
+    2005,
+    6575,
+    7882,
+    13768,
+    1024,
+    7480,
+    18223,
+    4888,
+    12183,
+    102
+   ]
+  }
+ ],
+ "similarities": [
+  [
+   0.665807843208313,
+   0.43835145235061646
+  ],
+  [
+   0.40951526165008545,
+   0.5607233047485352
+  ]
+ ]
+}
