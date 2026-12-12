@@ -25,7 +25,7 @@ let
 in
 {
   inherit zsh git;
-  tmux = import ./tmux.nix {
+  tmux = import ./tmux {
     inherit
       pkgs
       files
