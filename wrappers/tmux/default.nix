@@ -13,6 +13,7 @@ let
     ".config/tmux/scripts/new-window-shift.sh"
     ".config/tmux/scripts/open-url.sh"
     ".config/tmux/scripts/search-panes.sh"
+    ".config/tmux/scripts/pane-search.sh"
     ".config/tmux/scripts/copy-dedent.sh"
     ".config/tmux/scripts/stack.sh"
     ".config/tmux/scripts/stack-header.sh"
@@ -185,12 +186,15 @@ let
   # The stack's steps and headers, which stack.sh and stack-header.sh hand over
   # to wherever the server's PATH has it (packages/tmux-stack).
   tmuxStack = import ../../packages/tmux-stack { inherit pkgs; };
+  # The pane search behind Alt+? (scripts/pane-search.sh), with its model and
+  # the daemon its first query starts (packages/tmux-pane-search).
+  tmuxPaneSearch = import ../../packages/tmux-pane-search { inherit pkgs; };
   # The programs tmux.conf and its scripts start by name, which the launcher
   # puts first on the PATH of the tmux it starts (pathPrefix), and so of its
   # server, every pane and every run-shell job, whatever terminal or shell
   # starts it: this tmux itself (out/bin), which the scripts and tmux-stack
   # call, and which has to be the server's own version; the stack's steps
-  # (tmux-stack); the AI labeller, given; fzf, for
+  # (tmux-stack); the pane search (tmux-pane-search); the AI labeller, given; fzf, for
   # the pickers and the pane search; flock and setsid (util-linux); bash, for
   # the resurrect plugin; the GNU tools the scripts are tested with; and on
   # Linux xdg-open, to open a link (macOS's open is the system's). So tmux
@@ -201,6 +205,7 @@ let
     [
       "${permeance.out}/bin"
       tmuxStack
+      tmuxPaneSearch
       labeller
       pkgs.fzf
       pkgs.util-linux
@@ -278,6 +283,15 @@ let
         plainTmux = pkgs.tmux;
         inherit (pkgs) fzf;
         inherit tmuxSessionName;
+      };
+    };
+    passthru.tests.pane-search = topic "pane-search" {
+      description = "The pane search, with its model: the daemon its first query starts ranks the panes by the words of their titles and output, a word half typed and words they only mean included, and lands on the line that matched; Alt+?, typed into an attached client as Alacritty sends it, then the words and Enter, lands on the line of the pane they mean, in copy mode, and logs the pick; and the daemon ends with its tmux server";
+      replacements = {
+        tmux = tested;
+        plainTmux = pkgs.tmux;
+        inherit (pkgs) fzf;
+        inherit tmuxPaneSearch;
       };
     };
     passthru.tests.sessions = topic "sessions" {
@@ -359,7 +373,7 @@ let
           fresh
           bare() { env -i HOME="$HOME" TMUX_TMPDIR="$TMUX_TMPDIR" PATH=/nonexistent ${self}/bin/tmux "$@"; }
           bare start-server \; set -s exit-empty off \; set-hook -gu client-session-changed \; set-hook -gu session-window-changed
-          for c in tmux tmux-stack tmux-session-name fzf flock setsid awk${pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isLinux " xdg-open"}; do
+          for c in tmux tmux-stack tmux-pane-search tmux-session-name fzf flock setsid awk${pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isLinux " xdg-open"}; do
             case $(bare run-shell "command -v $c") in
               /nix/store/*) ;;
               *) printf '%s ' "$c" ;;
@@ -1811,6 +1825,7 @@ let
         # prints the root table's. Taken on purpose, with the widget each
         # takes from zsh:
         #   M-0…M-9  session <n>         digit-argument
+        #   M-?      pane search         which-command
         #   M-Enter  session picker      self-insert-unmeta (a newline)
         #   M-Tab    next session        self-insert-unmeta (a tab)
         #   M-h      pane below          run-help (Alt+Shift+H still runs it),
@@ -1826,7 +1841,7 @@ let
         # says which side let go of it, tmux or zsh. A key newly taken can be
         # a new binding or, after a zsh upgrade, a new default, which the
         # check can't tell apart: it keeps no copy of zsh's earlier defaults.
-        taken_on_purpose="M-0 M-1 M-2 M-3 M-4 M-5 M-6 M-7 M-8 M-9 M-Enter M-N M-S M-Tab M-W M-h M-n M-q M-t M-w"
+        taken_on_purpose="M-0 M-1 M-2 M-3 M-4 M-5 M-6 M-7 M-8 M-9 M-? M-Enter M-N M-S M-Tab M-W M-h M-n M-q M-t M-w"
         if zsh_keys=$(env -i ${pkgs.zsh}/bin/zsh -f -c 'bindkey -M emacs' | awk -f ${zshKeys}) && [ -n "$zsh_keys" ]; then
           binds=()
           while IFS=$'\t' read -r key widgets; do
