@@ -22,7 +22,7 @@ zoxide_remove='. @zsh@/.config/shell/functions/zoxide.sh
   zoxide add "$HOME/z/a"
   fzf() { tee "$HOME/zr-offered" | @fzf@/bin/fzf --filter="a$ | d$" "$@" | tee "$HOME/zr-picked"; }
   __zoxide_remove && zoxide query --list'
-if @leaderAliases@/bin/leader-aliases @zsh@/.config/shell/leader.conf |
+if @leaderAliases@/bin/leader-aliases @zsh@/.config/leader-aliases/leader.conf |
   awk -F "$sep" '$1 ~ /^zr +$/ && $5 == "__zoxide_remove" && $6 == "run" { found = 1 } END { exit !found }' &&
   [ "$(PATH=@zoxide@/bin:$PATH @zsh@/bin/zsh -f -c "$zoxide_remove")" = "$HOME/z/b" ] &&
   [ "$(awk '{ print $1 }' "$HOME/zr-offered" | tr '\n' ' ')" = "12.0 8.0 4.0 " ] &&
