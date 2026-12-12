@@ -21,15 +21,18 @@
 # header waits for to draw again (wait-for -E); tmux's hooks wake the headers
 # that a layout or focus change touches (tmux.conf). The steps:
 #   toggle <pane> <client>    stack the pane's column, or unstack its stack
-#   below <pane> [<dir> <command>]
+#   below <pane> [<dir> [<command>]]
 #                             open a new pane under the pane (M-h): into its
 #                             stack, or into a new one with it from a pane
 #                             alone in its column, stacks being the default;
 #                             a column of panes side by side gets it split off.
-#                             With <dir> and <command> it runs that command
-#                             there, as the restore of Claude's sessions opens
-#                             each pane of a stack after its first (claude.bash)
-#   add <pane> [<dir> <command>]
+#                             It opens in <dir>, which tmux expands as a
+#                             format (-c), or the session's directory without
+#                             it: M-h passes the pane's, with any # doubled.
+#                             With <command> it runs that command there, as
+#                             the restore of Claude's sessions opens each pane
+#                             of a stack after its first (claude.bash)
+#   add <pane> [<dir> [<command>]]
 #                             open a new pane into the pane's stack
 #   sync <header>             bring a stack in line with its panes: forget the
 #                             closed ones, open another when the open one
@@ -50,28 +53,27 @@ step=$1
 shift
 
 # One step at a time: a key's step and a header's sync can come at once, and
-# each reads a stack and then changes it. The lock is a directory next to the
-# server's socket, made with mkdir, which holds the pid of the step holding
-# it; a holder gone without letting go, hung up with its header, leaves it to
-# the next. After 5 s a step goes on without it. A header's sync takes it only
-# to change its stack (sync).
+# each reads a stack and then changes it. The lock is flock's, on a file next
+# to the server's socket, which $TMUX names, or the default server's without
+# it, in a directory no other user can write to. A step holds it on fd 9 until
+# it exits, and the system lets it go however the step ends, hung up with its
+# header included, so no step can leave it behind. After 5 s a step goes on
+# without it, and at once when the file can't be opened. A header's sync takes
+# it only to change its stack (sync). The 5 s are whole: flock reads a
+# fraction as the locale writes one, and refuses 0.5 where that is 0,5.
+# A tmux call that can start a server (new-session, in fresh and stack, once
+# the server went away during a step) closes fd 9 for it (9>&-): the server
+# would keep the lock for as long as it runs.
+# The lock was a directory, made with mkdir and holding its holder's pid,
+# which a step that found that pid gone removed to take the lock itself: two
+# steps that both found it so could both remove it, the second the lock the
+# first had just taken, and both go on.
 lock() {
   locked=1
-  lockdir=${TMUX%%,*}.stack-lock
-  [ "${TMUX%%,*}" ] || lockdir=${TMUX_TMPDIR:-/tmp}/tmux-stack-lock-$(id -u)
-  tries=0
-  until mkdir "$lockdir" 2>/dev/null; do
-    holder=$(cat "$lockdir/pid" 2>/dev/null)
-    if [ "$holder" ] && ! kill -0 "$holder" 2>/dev/null; then
-      rm -rf "$lockdir"
-      continue
-    fi
-    tries=$((tries + 1))
-    [ "$tries" -gt 50 ] && return 0
-    sleep 0.1
-  done
-  echo $$ >"$lockdir/pid"
-  trap 'rm -rf "$lockdir"' EXIT
+  socket=${TMUX%%,*}
+  [ "$socket" ] || socket=${TMUX_TMPDIR:-/tmp}/tmux-$(id -u)/default
+  { command exec 9>>"$socket.stack.lock"; } 2>/dev/null || return 0
+  flock -w 5 9
 }
 
 # A pane option, empty when unset or when the pane is gone.
@@ -90,34 +92,71 @@ unfold() {
     tmux resize-pane -t "$2" -y 8 \; join-pane -d -v -s "$1" -t "$2"
 }
 
-# Fold a pane away into a window of the stacks session, made around the first
-# pane folded into it: a session can't start without a window, so it starts on
-# a stand-in, closed right after. The session closes on its own once its last
-# pane leaves.
-park() {
-  if tmux has-session -t =stacks 2>/dev/null; then
-    tmux break-pane -d -s "$1" -t =stacks:
-  else
-    tmux new-session -d -s stacks -n hold 'sleep 60' \; break-pane -d -s "$1" -t =stacks: \; kill-window -t =stacks:hold
-  fi
+# What Alt+Shift+Z and M-h read, in one tmux call: the pane's options and
+# geometry, then every pane of every session, a line each, its fields split
+# at |, which no pane id, flag or option here holds: its id, 1 while it waits
+# in the stacks session, its window, top, left and width, whether it floats,
+# and its @stack_head, @stack_members and @stack_open. The pane's go to p_*,
+# the lines to $looked_out, the panes in a session to $alive (lives), and
+# whether the stacks session is up to $stacks_up; $looked names the pane.
+# They read each with a call of its own: Alt+Shift+Z made 11 tmux calls to
+# stack a column of three, ~51 ms with typed keys held back, and 16 to unstack
+# it, ~78 ms, about 5 ms a call.
+look() {
+  looked_out=$(tmux display -p -t "$1" 'S|#{@stack_head}|#{@stack_members}|#{pane_left}|#{pane_width}|#{pane_height}|#{pane_floating_flag}|#{window_zoomed_flag}|#{window_id}|#{session_id}|#{window_index}' \; \
+    list-panes -a -F 'P|#{pane_id}|#{==:#{session_name},stacks}|#{window_id}|#{pane_top}|#{pane_left}|#{pane_width}|#{pane_floating_flag}|#{@stack_head}|#{@stack_members}|#{@stack_open}' 2>/dev/null)
+  looked=$1 alive=' ' stacks_up=''
+  p_head='' p_members='' p_left='' p_width='' p_height='' p_floating='' p_zoomed='' p_window='' p_session='' p_index=''
+  while IFS='|' read -r kind a b c d e f g h i j; do
+    case $kind in
+      S) p_head=$a p_members=$b p_left=$c p_width=$d p_height=$e p_floating=$f p_zoomed=$g p_window=$h p_session=$i p_index=$j ;;
+      P)
+        alive="$alive$a "
+        [ "$b" != 1 ] || stacks_up=1
+        ;;
+    esac
+  done <<EOF
+$looked_out
+EOF
+}
+
+# Whether <pane> was in a session at the last look.
+lives() {
+  case $alive in *" $1 "*) return 0 ;; esac
+  return 1
+}
+
+# Put <id> into $col, a word <top>:<id> each, in the order of their tops.
+place() {
+  placed='' put=''
+  for w in $col; do
+    if [ -z "$put" ] && [ "${w%%:*}" -gt "$1" ]; then
+      placed="$placed $1:$2" put=1
+    fi
+    placed="$placed $w"
+  done
+  [ "$put" ] || placed="$placed $1:$2"
+  col=$placed
 }
 
 # A new pane, folded: a window opened in session <session> right after its
-# window <index>, as a pane split off there would be, in the same directory
-# and with that session's environment, and moved to the stacks session in the
-# same call, so that no client shows it there; with <dir> and <command>, it
-# runs that command there. add and stack bring it in with swap-pane, as
-# Ctrl+Tab opens a folded pane: split off the pane it opens under, the new
-# pane showed at half that pane's height, then moved up under the header as
-# that pane folded.
+# window <index>, as a pane split off there would be, in <dir> (the session's
+# directory without it) and with that session's environment, and moved to the
+# stacks session in the same call, so that no client shows it there; with
+# <command>, it runs that command there. add and stack bring it in with
+# swap-pane, as Ctrl+Tab opens a folded pane: split off the pane it opens
+# under, the new pane showed at half that pane's height, then moved up under
+# the header as that pane folded. The call that makes the stacks session
+# closes the lock's fd 9 (lock). Whether it is up comes from the step's look
+# (stack, add), which both callers make first.
 fresh() {
   fresh_dir=$3 fresh_cmd=$4
   set -- new-window -d -a -t "$1:$2" -P -F '#{pane_id}' ${fresh_dir:+-c "$fresh_dir"} ${fresh_cmd:+"$fresh_cmd"} \; \
     move-window -d -s "$1:$(($2 + 1))" -t =stacks:
-  if tmux has-session -t =stacks 2>/dev/null; then
+  if [ "$stacks_up" ]; then
     new=$(tmux "$@")
   else
-    new=$(tmux new-session -d -s stacks -n hold 'sleep 60' \; "$@" \; kill-window -t =stacks:hold)
+    new=$(tmux new-session -d -s stacks -n hold 'sleep 60' \; "$@" \; kill-window -t =stacks:hold 9>&-)
   fi || {
     # The window stays in the session if the move failed, as it does once the
     # stacks session closed since it was looked for.
@@ -138,27 +177,33 @@ borders() {
 # Stack the pane's column, the pane open; a pane alone in its column stacks
 # with a new pane below, the one open. With <below> (M-h), the pane gets a new
 # pane under it instead when its column holds others, side by side, or when it
-# floats. Either new pane runs <command> in <dir> when given (below).
+# floats. Either new pane opens in <dir> and runs <command>, each when given
+# (below).
 stack() {
   pane=$1 client=$2 below=$3 run_dir=$4 run_cmd=$5
-  read -r left width height floating zoomed window session index <<EOF
-$(tmux display -p -t "$pane" '#{pane_left} #{pane_width} #{pane_height} #{pane_floating_flag} #{window_zoomed_flag} #{window_id} #{session_id} #{window_index}')
-EOF
-  if [ "$floating" = 1 ] && [ -z "$below" ]; then
+  [ "$looked" = "$pane" ] || look "$pane"
+  [ "$p_window" ] || return 0
+  if [ "$p_floating" = 1 ] && [ -z "$below" ]; then
     tmux display-message ${client:+-c "$client"} "A floating pane doesn't stack"
     return 0
   fi
   # Zoomed, the pane spans the window, and no pane would share its column:
   # the column is read once the window is unzoomed.
-  if [ "$zoomed" = 1 ]; then
-    read -r left width height <<EOF
-$(tmux resize-pane -Z -t "$pane" \; display -p -t "$pane" '#{pane_left} #{pane_width} #{pane_height}')
-EOF
+  if [ "$p_zoomed" = 1 ]; then
+    tmux resize-pane -Z -t "$pane"
+    look "$pane"
   fi
-  # The pane's column: the panes as wide as it that start where it does, from
-  # the top, but floating panes and those already in a stack.
-  members=$(tmux list-panes -t "$pane" -F '#{pane_top} #{pane_id} #{pane_left} #{pane_width} #{pane_floating_flag}#{@stack_head}#{@stack_members}' |
-    awk -v l="$left" -v w="$width" '$3 == l && $4 == w && $5 == "0" { print $1, $2 }' | sort -n | awk '{ printf "%s%s", (NR > 1 ? " " : ""), $2 }')
+  # The pane's column: the panes of its window as wide as it that start where
+  # it does, from the top, but floating panes and those already in a stack.
+  col=''
+  while IFS='|' read -r kind id _ win top left width floating phead pmembers _; do
+    [ "$kind" = P ] && [ "$win" = "$p_window" ] && [ "$left" = "$p_left" ] && [ "$width" = "$p_width" ] &&
+      [ "$floating$phead$pmembers" = 0 ] && place "$top" "$id"
+  done <<EOF
+$looked_out
+EOF
+  members=''
+  for w in $col; do members="$members${members:+ }${w#*:}"; done
   if [ "$members" = "$pane" ]; then
     # Alone in its column: a pane below to stack with, the one open. It opens
     # folded (fresh) and comes in in the pane's place as the pane folds, in
@@ -170,12 +215,12 @@ EOF
     # what the P loop finds for its id. A call that fails takes the new pane
     # back. The header, started in that call, first reads the stack once the
     # call is done, and so needs no event.
-    new=$(fresh "$session" "$index" "$run_dir" "$run_cmd") || return 0
+    new=$(fresh "$p_session" "$p_index" "$run_dir" "$run_cmd") || return 0
     active='#{P:#{?pane_active,#{pane_id},}}'
-    tmux resize-window -t "$new" -x "$width" -y "$((height - 3))" \; \
+    tmux resize-window -t "$new" -x "$p_width" -y "$((p_height - 3))" \; \
       split-window -v -b -l 2 -t "$pane" "exec sh '$dir/stack-header.sh'" \; \
-      set -p -t "$window" @stack_members "$pane $new" \; set -p -t "$window" @stack_open "$new" \; \
-      set -w -t "$window" pane-border-indicators off \; set -Fp -t "$pane" @stack_head "$active" \; \
+      set -p -t "$p_window" @stack_members "$pane $new" \; set -p -t "$p_window" @stack_open "$new" \; \
+      set -w -t "$p_window" pane-border-indicators off \; set -Fp -t "$pane" @stack_head "$active" \; \
       swap-pane -d -s "$new" -t "$pane" \; set -Fp -t "$new" @stack_head "$active" \; \
       select-pane -t "$new" || tmux kill-pane -t "$new"
     return 0
@@ -190,64 +235,108 @@ EOF
   fi
   set -- $members
   rows=$#
-  head=$(tmux split-window -v -b -d -l 1 -t "$open" -P -F '#{pane_id}' "exec sh '$dir/stack-header.sh'") || return 0
-  set -- set -p -t "$head" @stack_members "$members" \; set -p -t "$head" @stack_open "$open" \; \
-    set -w -t "$head" pane-border-indicators off
+  # One call, as for a lone pane: the header, split off above the open pane,
+  # is the window's active pane until the open pane is selected, and so what
+  # the window's id names for a pane option and what the P loop finds for its
+  # id; started in that call, it first reads the stack once the call is done.
+  # The other panes fold away into windows of the stacks session, which, when
+  # it isn't up, starts around a stand-in window, closed once they are in: a
+  # session can't start without a window. It closes on its own once its last
+  # pane leaves. The call closes the lock's fd 9 (lock).
+  active='#{P:#{?pane_active,#{pane_id},}}'
+  set -- split-window -v -b -l 1 -t "$open" "exec sh '$dir/stack-header.sh'" \; \
+    set -p -t "$p_window" @stack_members "$members" \; set -p -t "$p_window" @stack_open "$open" \; \
+    set -w -t "$p_window" pane-border-indicators off
   for m in $members; do
-    set -- "$@" \; set -p -t "$m" @stack_head "$head"
+    set -- "$@" \; set -Fp -t "$m" @stack_head "$active"
   done
-  tmux "$@"
+  [ "$stacks_up" ] || set -- "$@" \; new-session -d -s stacks -n hold 'sleep 60'
   for m in $members; do
-    [ "$m" = "$open" ] || park "$m"
+    [ "$m" = "$open" ] || set -- "$@" \; break-pane -d -s "$m" -t =stacks:
   done
-  tmux resize-pane -t "$head" -y "$rows" \; select-pane -t "$open" \; set-hook -E "@stack$head"
+  [ "$stacks_up" ] || set -- "$@" \; kill-window -t =stacks:hold
+  tmux "$@" \; resize-pane -t "$p_window" -y "$rows" \; select-pane -t "$open" 9>&-
 }
 
+# The stack read at the last look (toggle) back in the column. The header's
+# row there holds its members and open pane, and the rows of the window's
+# other headers say whether its border options go (borders).
 unstack() {
   head=$1
-  members=$(opt "$head" @stack_members) open=$(opt "$head" @stack_open)
-  window=$(tmux display -p -t "$head" '#{window_id}')
+  members='' open='' window='' others=' '
+  while IFS='|' read -r kind id _ win _ _ _ _ _ pmembers popen; do
+    [ "$kind" = P ] || continue
+    if [ "$id" = "$head" ]; then
+      members=$pmembers open=$popen window=$win
+    elif [ "$pmembers" ]; then
+      others="$others$win "
+    fi
+  done <<EOF
+$looked_out
+EOF
   # Back in the column in their order: those before the open pane above it, in
   # order, those after it under it, from the last. Each comes in a line high,
   # taken from the open pane, which would otherwise halve at each; the column
-  # is spread out evenly after.
+  # is spread out evenly after. All in one call, which a failing command would
+  # stop: a member gone at the look is left out, and with the open pane gone
+  # nothing joins it.
   above='' below='' before=1
   for m in $members; do
     if [ "$m" = "$open" ]; then
       before=''
-    elif alive "$m"; then
+    elif lives "$m"; then
       if [ "$before" ]; then above="$above $m"; else below="$m $below"; fi
     fi
   done
-  for m in $above; do tmux join-pane -d -b -v -l 1 -s "$m" -t "$open"; done
-  for m in $below; do tmux join-pane -d -v -l 1 -s "$m" -t "$open"; done
-  for m in $members; do tmux set -pu -t "$m" @stack_head 2>/dev/null; done
-  borders "$window" "$head"
-  tmux kill-pane -t "$head" \; select-layout -E -t "$open" \; select-pane -t "$open"
+  set --
+  if lives "$open"; then
+    for m in $above; do
+      set -- "$@" join-pane -d -b -v -l 1 -s "$m" -t "$open" \;
+    done
+    for m in $below; do
+      set -- "$@" join-pane -d -v -l 1 -s "$m" -t "$open" \;
+    done
+  fi
+  for m in $members; do
+    lives "$m" && set -- "$@" set -pu -t "$m" @stack_head \;
+  done
+  case $others in
+    *" $window "*) ;;
+    *) set -- "$@" set -wu -t "$window" pane-border-indicators \; set -wu -t "$window" pane-border-status \; ;;
+  esac
+  tmux "$@" kill-pane -t "$head" \; select-layout -E -t "$open" \; select-pane -t "$open"
 }
 
 toggle() {
   pane=$1 client=$2
-  head=$(opt "$pane" @stack_head)
-  [ "$(opt "$pane" @stack_members)" ] && head=$pane
-  if [ "$head" ] && alive "$head"; then
+  look "$pane"
+  head=$p_head
+  [ "$p_members" ] && head=$pane
+  if [ "$head" ] && lives "$head"; then
     unstack "$head"
   else
-    [ "$head" ] && tmux set -pu -t "$pane" @stack_head
+    if [ "$head" ]; then
+      tmux set -pu -t "$pane" @stack_head
+      looked=''
+    fi
     stack "$pane" "$client"
   fi
 }
 
 # M-h. Stacks are the default: in a stack the new pane goes into it, and from
 # a pane alone in its column it makes a stack of the two (stack). The new pane
-# runs <command> in <dir> when given.
+# opens in <dir>, the pane's own from M-h, and runs <command>, each when given.
 below() {
   pane=$1
-  head=$(opt "$pane" @stack_head)
-  if [ "$head" ] && alive "$head"; then
+  look "$pane"
+  head=$p_head
+  if [ "$head" ] && lives "$head"; then
     add "$pane" "$2" "$3"
   else
-    [ "$head" ] && tmux set -pu -t "$pane" @stack_head
+    if [ "$head" ]; then
+      tmux set -pu -t "$pane" @stack_head
+      looked=''
+    fi
     stack "$pane" '' below "$2" "$3"
   fi
 }
@@ -256,28 +345,37 @@ below() {
 # opens folded (fresh) and comes in in the open pane's place as Ctrl+Tab
 # opens one, in the call that makes the header a line higher, its window
 # first made the size the open pane then has. A call that fails takes the new
-# pane back. The new pane runs <command> in <dir> when given.
+# pane back. The new pane opens in <dir> and runs <command>, each when given.
+# The open pane, its header and the stack's members come from the look that
+# M-h starts with (below), the members from the header's row: with the call
+# that makes the new pane and the one that brings it in, three tmux calls. It
+# made six, ~35 ms with typed keys held back, reading each of these again.
 add() {
   open=$1
-  read -r width height session index head <<EOF
-$(tmux display -p -t "$open" '#{pane_width} #{pane_height} #{session_id} #{window_index} #{@stack_head}')
+  [ "$looked" = "$open" ] || look "$open"
+  head=$p_head stacked=''
+  while IFS='|' read -r kind id _ _ _ _ _ _ _ pmembers _; do
+    [ "$kind" = P ] && [ "$id" = "$head" ] && stacked=$pmembers
+  done <<EOF
+$looked_out
 EOF
-  new=$(fresh "$session" "$index" "$2" "$3") || return 0
+  new=$(fresh "$p_session" "$p_index" "$2" "$3") || return 0
   members=''
-  for m in $(opt "$head" @stack_members); do
+  for m in $stacked; do
     members="$members $m"
     [ "$m" = "$open" ] && members="$members $new"
   done
   set -- $members
-  tmux resize-pane -t "$head" -y "$#" \; resize-window -t "$new" -x "$width" -y "$((height - 1))" \; \
+  tmux resize-pane -t "$head" -y "$#" \; resize-window -t "$new" -x "$p_width" -y "$((p_height - 1))" \; \
     swap-pane -d -s "$new" -t "$open" \; set -p -t "$new" @stack_head "$head" \; \
     set -p -t "$head" @stack_members "$*" \; set -p -t "$head" @stack_open "$new" \; \
     select-pane -t "$new" \; set-hook -E "@stack$head" || tmux kill-pane -t "$new"
 }
 
 # The last pane of a stack back in the column, under the header, which goes.
-# The header is killed last, the lock let go first: sync runs in the header's
-# process group, which the kill hangs up.
+# The header is killed last: sync runs in the header's process group, which
+# the kill hangs up, and the lock goes with it. It was let go first while it
+# was a directory, which a sync hung up would have left behind.
 dissolve() {
   head=$1 last=$2
   window=$(tmux display -p -t "$head" '#{window_id}')
@@ -286,7 +384,6 @@ dissolve() {
     tmux set -pu -t "$last" @stack_head \; select-pane -t "$last"
   fi
   borders "$window" "$head"
-  rm -rf "$lockdir"
   tmux kill-pane -t "$head"
 }
 
