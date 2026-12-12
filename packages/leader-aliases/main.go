@@ -1,5 +1,5 @@
 // Command leader-aliases renders the leader-key table
-// (sources/.config/shell/leader.conf) as the rows the picker in the
+// (sources/.config/leader-aliases/leader.conf) as the rows the picker in the
 // leader-aliases zsh plugin (sources/.config/zsh/plugins/leader-aliases) feeds
 // to fzf, and with -fmt lines up its columns.
 //
