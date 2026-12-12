@@ -212,6 +212,12 @@ let
         inherit tmuxSessionName;
       };
     };
+    passthru.tests.sessions = topic "sessions" {
+      description = "The formats the session keys run on, expanded without a client in each session of a case: the next and previous session by number, round from the last to the first, a session without a number left out, how many sessions have a number, a new session's number and whether it is free, and the commands that close a session, carry a window to the end of another or under its own number there, and mark a session's last window for the session-closed hook";
+      replacements = {
+        tmux = self;
+      };
+    };
     passthru.tests.shellcheck = pkgs.testers.shellcheck {
       name = "tmux-tests";
       src = ./tests;
@@ -467,12 +473,14 @@ let
           *) ok "mouse handlers reset the drag flags only during a drag" ;;
         esac
 
-        # M-w/M-W close a pane or window in tmux alone (step, then kill {last}, the
-        # one just left); only a session's last window goes through the shell.
+        # M-w/M-W close a pane, a window or a session in tmux alone: step, then
+        # kill {last}, the one just left, or close the session, the client
+        # going to the previous one first (@session_close). A session's last
+        # window went through tmux.sh's shell.
         close="$(binding root M-w) $(binding root M-W)"
         case "$close" in
-          *__tmux_kill_pane*) fail "M-w/M-W still close panes and windows through the shell" ;;
-          *"kill-pane -t "?"{last}"*"kill-window -t "?"{last}"*__tmux_kill_session*"kill-pane -t "?"{last}"*"kill-window -t "?"{last}"*__tmux_kill_session*) ok "M-w/M-W close panes and windows without a shell" ;;
+          *tmux.sh*) fail "M-w/M-W still close something through the shell: '$close'" ;;
+          *"kill-pane -t "?"{last}"*"kill-window -t "?"{last}"*@session_close*"kill-pane -t "?"{last}"*"kill-window -t "?"{last}"*@session_close*) ok "M-w/M-W close panes, windows and sessions without a shell" ;;
           *) fail "M-w/M-W are '$close'" ;;
         esac
 
@@ -1329,10 +1337,11 @@ let
           fail "Ctrl+Tab's commands folding a working claude away left '$carried', expected ';stacks;*;1;*;' (nothing folded working, then the claude folded, its window's mark in the switch's own call, the header's @stack_working, and the mark once the header drew)"
         fi
 
-        # The session keys leave the stacks session out (tmux.sh,
-        # __tmux_sessions): with a stack's pane folded into it, C-M-Enter in a
-        # lone session moves its window nowhere, rather than into stacks. The
-        # key is pressed through an attached client, as in the tests above.
+        # The session keys leave the stacks session out, as it has no number
+        # (tmux.conf, @session_next): with a stack's pane folded into it,
+        # C-M-Enter in a lone session moves its window nowhere, rather than
+        # into stacks. The key is pressed through an attached client, as in the
+        # tests above.
         apart=$(
           PATH=${self}/bin:$PATH
           fresh
@@ -1354,7 +1363,7 @@ let
         if [ "$apart" = "w" ]; then
           ok "the session keys leave the session of folded panes out: C-M-Enter in a lone session moves its window nowhere"
         else
-          fail "C-M-Enter in a lone session with a stack's pane folded left its windows '$apart', expected 'w' (tmux.sh lists the stacks session among the sessions?)"
+          fail "C-M-Enter in a lone session with a stack's pane folded left its windows '$apart', expected 'w' (do the session formats count the stacks session?)"
         fi
 
         # Ctrl+Tab and Ctrl+Shift+Tab go to the next and previous pane of the
