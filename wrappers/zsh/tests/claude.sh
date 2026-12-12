@@ -211,7 +211,7 @@ if [ "$windows" -eq 1 ] && [ "$(tail -n 2 "$HOME/stub/out/argv" 2>/dev/null | pa
 else
   fail "the pane chord, in tmux, left $windows window(s) and handed the launch '$(paste -sd' ' - <"$HOME/stub/out/argv" 2>/dev/null)': $(cat "$TMPDIR/here.err")"
 fi
-if @leaderAliases@/bin/leader-aliases @zsh@/.config/shell/leader.conf |
+if @leaderAliases@/bin/leader-aliases @zsh@/.config/leader-aliases/leader.conf |
   awk -F "$sep" '$1 ~ /^ch +$/ && $5 == "__claude_here" && $6 == "run" { found = 1 } END { exit !found }'; then
   ok "the bundled leader.conf runs __claude_here with ch"
 else
@@ -220,7 +220,7 @@ fi
 # The picker runs a chord without Enter only once the typed chord leaves one
 # row, so a chord that starts another (cl and a clh) waits for Enter.
 for chord in cl ch; do
-  starts=$(@leaderAliases@/bin/leader-aliases @zsh@/.config/shell/leader.conf |
+  starts=$(@leaderAliases@/bin/leader-aliases @zsh@/.config/leader-aliases/leader.conf |
     awk -F "$sep" -v c="$chord" 'index($1, c) == 1 { sub(/ +$/, "", $1); print $1 }' | paste -sd' ' -)
   if [ "$starts" = "$chord" ]; then
     ok "no other chord in the bundled leader.conf starts with $chord, so $chord runs without Enter"
@@ -326,7 +326,7 @@ fi
 # ask which of firebase, jira, gh and aws the session gets: the picker that
 # was __claude_openshell_connect here. The row is read from the bundled
 # leader.conf, as the chord runs it.
-oscos=$(awk -F '\t' '$1 ~ /^cos *$/ { print $4 }' @zsh@/.config/shell/leader.conf)
+oscos=$(awk -F '\t' '$1 ~ /^cos *$/ { print $4 }' @zsh@/.config/leader-aliases/leader.conf)
 case "$(HOME=$TMPDIR/oshome @zsh@/bin/zsh -f -c ". @zsh@/.config/shell/functions/claude.bash; $oscos")" in
   "nix run 'git+file://$TMPDIR/oshome/openshell-nix?ref=main#claude-session' -- --pick ")
     ok "the OpenShell session chord runs the checkout's claude-session with --pick, which asks for the connections"
@@ -479,7 +479,7 @@ asked=$({
   typed=$typed @zsh@/bin/zsh -f -c "$ask" 2>/dev/null || :
   cat "$HOME/ask/args" "$HOME/ask/stdin" 2>/dev/null || :
 } | tr '\n' '#')
-if @leaderAliases@/bin/leader-aliases @zsh@/.config/shell/leader.conf |
+if @leaderAliases@/bin/leader-aliases @zsh@/.config/leader-aliases/leader.conf |
   awk -F "$sep" '$1 ~ /^ca +$/ && $5 == "__claude_ask" && $6 == "run" { found = 1 } END { exit !found }'; then
   case "$asked" in
     "Use ss -tlnp.#left=$HOME/.claude-1,#config= token=sk-ant-oat01-fake -p "*"--tools  --strict-mcp-config --no-session-persistence --setting-sources user "*"#$typed#")
