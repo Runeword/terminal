@@ -84,14 +84,30 @@
           };
         in
         {
-          packages.default = terminal;
-          packages.tools = pkgs.buildEnv {
-            name = "tools";
-            paths = tools;
-            # Restrict to /bin so wrappers that share config files (e.g. fd and
-            # ripgrep both ship .config/ignore) don't conflict in the merged env.
-            pathsToLink = [ "/bin" ];
-          };
+          # Each wrapper is a package of its own too, to build or try one
+          # without the terminal and every other tool: nix build .#tmux, or
+          # nix run .#tmux. nix run starts its meta.mainProgram, the wrapper's
+          # program, named after it but for ripgrep's, rg.
+          packages =
+            builtins.mapAttrs (
+              name: drv:
+              drv
+              // {
+                meta = (drv.meta or { }) // {
+                  mainProgram = { ripgrep = "rg"; }.${name} or name;
+                };
+              }
+            ) wrappers
+            // {
+              default = terminal;
+              tools = pkgs.buildEnv {
+                name = "tools";
+                paths = tools;
+                # Restrict to /bin so wrappers that share config files (e.g. fd and
+                # ripgrep both ship .config/ignore) don't conflict in the merged env.
+                pathsToLink = [ "/bin" ];
+              };
+            };
 
           apps.default = {
             type = "app";
