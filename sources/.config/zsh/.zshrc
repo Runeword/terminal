@@ -117,7 +117,7 @@ bindkey -e
 
 # The leader-aliases plugin (plugins/leader-aliases) reads its table from here,
 # at each press.
-LEADER_ALIASES_FILE=$PERMEANCE_TREE/.config/shell/leader.conf
+LEADER_ALIASES_FILE=$PERMEANCE_TREE/.config/leader-aliases/leader.conf
 
 for f in "$PERMEANCE_TREE"/.config/zsh/plugins/*/*.plugin.zsh(N); do
   source "$f"
@@ -772,21 +772,9 @@ bindkey "${KEYS[SHIFT_ESCAPE]}" __ls_or_shift_escape
 # bindkey '^?' __history_or_delete
 # # bindkey '^[[3;2~' __history_or_delete
 
-# __leader() { __on_empty_buffer __leader_widget; }
-# zle -N __leader
-# bindkey '^[' __leader
-
 # __ls_or_space() { __on_empty_buffer 'command ls --almost-all --color --width 90;' "LBUFFER+=' '; zle autosuggest-fetch"; }
 # zle -N __ls_or_space
 # bindkey ' ' __ls_or_space
-
-# __leader_or_space() { __on_empty_buffer __leader_widget "LBUFFER+=' '; zle autosuggest-fetch"; }
-# zle -N __leader_or_space
-# bindkey ' ' __leader_or_space
-
-# __leader_or_accept() { __on_empty_buffer __leader_widget 'zle accept-line'; }
-# zle -N __leader_or_accept
-# bindkey '^M' __leader_or_accept
 
 # __ls() { __on_empty_buffer 'command ls --almost-all --color --width 90;' 'zle accept-line'; }
 # zle -N __ls
