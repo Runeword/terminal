@@ -185,28 +185,69 @@ let
   # The stack's steps and headers, which stack.sh and stack-header.sh hand over
   # to wherever the server's PATH has it (packages/tmux-stack).
   tmuxStack = import ../../packages/tmux-stack { inherit pkgs; };
-  self = pkgs.symlinkJoin {
-    name = "tmux-with-config";
-    paths = [
-      pkgs.tmux
-      config
-    ];
-    postBuild = permeance.installLauncher {
+  # The programs tmux.conf and its scripts start by name, which the launcher
+  # puts first on the PATH of the tmux it starts (pathPrefix), and so of its
+  # server, every pane and every run-shell job, whatever terminal or shell
+  # starts it: this tmux itself (out/bin), which the scripts and tmux-stack
+  # call, and which has to be the server's own version; the stack's steps
+  # (tmux-stack); the AI labeller, given (the tests' has no model); fzf, for
+  # the pickers and the pane search; flock and setsid (util-linux); bash, for
+  # the resurrect plugin; the GNU tools the scripts are tested with; and on
+  # Linux xdg-open, to open a link (macOS's open is the system's). So tmux
+  # runs the same in any terminal, kitty as Alacritty, rather than finding
+  # them on the terminal's PATH.
+  helpers =
+    labeller:
+    [
+      "${permeance.out}/bin"
+      tmuxStack
+      labeller
+      pkgs.fzf
+      pkgs.util-linux
+      pkgs.bash
+      pkgs.coreutils
+      pkgs.gawk
+      pkgs.gnugrep
+      pkgs.gnused
+    ]
+    ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.xdg-utils ];
+  launcher =
+    labeller:
+    permeance.installLauncher {
       binName = "tmux";
       compiled = true;
       staticEnv = {
         TMUX_SHELL = "${zsh}/bin/zsh";
         NIX_OUT_TMUX = permeance.out;
       };
+      pathPrefix = helpers labeller;
       flags = [
         "-f"
         "${permeance.root}/.config/tmux/tmux.conf"
       ];
     };
+  # The tmux the tests run: this one, but with the labeller built without its
+  # model (tmuxSessionName), which the hooks start on every session and window
+  # switch: the model would take its 1.3 GB and a minute a call.
+  tested = pkgs.symlinkJoin {
+    name = "tmux-with-config";
+    paths = [
+      pkgs.tmux
+      config
+    ];
+    postBuild = launcher tmuxSessionName;
+  };
+  self = pkgs.symlinkJoin {
+    name = "tmux-with-config";
+    paths = [
+      pkgs.tmux
+      config
+    ];
+    postBuild = launcher (import ../../packages/tmux-session-name { inherit pkgs; });
     passthru.tests.windows = topic "windows" {
       description = "Each window key, typed into an attached client as Alacritty sends it, does what tmux.conf says: Ctrl+<n> goes to window <n> or back where the client came from, the next and previous window keys go round, the move keys carry the window one place or to window <n>, the client following it, Ctrl+Shift+<n> flashing it, M-t opens a window after the current one in the pane's directory, M-w and M-W close a pane, a window or a session and go to the next or previous one, the numbers closing up, the session moves go round and close the session a window leaves empty, the picker takes the client to each window its cursor goes to, a click on the bar goes to the nearer window, and a window shows the labeller's name for it in place of its program's, which it shows cut to 6 characters while it has none";
       replacements = {
-        tmux = self;
+        tmux = tested;
         plainTmux = pkgs.tmux;
         inherit (pkgs) fzf;
         inherit tmuxSessionName;
@@ -215,7 +256,7 @@ let
     passthru.tests.sessions = topic "sessions" {
       description = "The formats the session keys run on, expanded without a client in each session of a case: the next and previous session by number, round from the last to the first, a session without a number left out, how many sessions have a number, a new session's number and whether it is free, and the commands that close a session, carry a window to the end of another or under its own number there, and mark a session's last window for the session-closed hook";
       replacements = {
-        tmux = self;
+        tmux = tested;
       };
     };
     passthru.tests.shellcheck = pkgs.testers.shellcheck {
@@ -223,11 +264,12 @@ let
       src = ./tests;
     };
     # The smoke test with the stack's steps and headers in shell, as a server
-    # whose PATH hasn't tmux-stack runs them: both have to pass it while some
-    # server may still run the shell.
+    # runs them with TMUX_STACK set to shell (stack.sh says why), or without
+    # tmux-stack on its PATH, one started before the rebuild that brought it:
+    # both have to pass it while some server may still run the shell.
     passthru.tests.stack-shell = self.passthru.tests.smoke.overrideAttrs (old: {
       name = "smoke-tmux-stack-shell";
-      STACK_ENGINE = "shell";
+      TMUX_STACK = "shell";
       meta = old.meta // {
         description = old.meta.description + ", with the stack's steps and headers in shell";
       };
@@ -242,35 +284,33 @@ let
         # started on the same socket right after could lose its commands.
         fresh() { TMUX_TMPDIR=$(mktemp -d) && export TMUX_TMPDIR; }
 
-        # stack.sh takes its lock with flock, which util-linux brings to the
-        # terminal's PATH (packages/commons.nix) and the build's lacks; every
-        # tmux server below inherits this PATH, and its run-shell jobs with it.
-        # So does tmux-stack, which stack.sh and stack-header.sh hand the
-        # stack's steps and headers to, as the terminal's tools bring it too:
-        # tmux-stack-shell runs this test again without it (STACK_ENGINE),
-        # for a server started before the rebuild that brought it.
-        PATH=${pkgs.lib.getBin pkgs.util-linux}/bin:$PATH
-        [ "''${STACK_ENGINE:-go}" = shell ] || PATH=${tmuxStack}/bin:$PATH
+        # The tmux under test brings what its scripts start, tmux-stack and
+        # flock among them, on the PATH of every server it starts (helpers);
+        # a step run from this shell, outside a server, finds them here, as
+        # does the flock that holds stack.sh's lock in the tests below.
+        # tmux-stack-shell runs this test again with TMUX_STACK set to shell,
+        # which keeps the stack's steps and headers in shell.
+        PATH=${pkgs.lib.getBin pkgs.util-linux}/bin:${tmuxStack}/bin:$PATH
 
         # No explicit -f — let the launcher's flags = [ "-f" "''${permeance.root}/.config/tmux/tmux.conf" ]
         # provide it, so the smoke exercises the launcher's flag routing. start-server
         # exits 0 and prints nothing even when that load fails: tmux keeps its parse
         # and command errors until the next source-file prints them, so source
         # /dev/null.
-        if err=$(fresh; ${self}/bin/tmux start-server \; source-file /dev/null \; kill-server 2>&1) && [ -z "$err" ]; then
+        if err=$(fresh; ${tested}/bin/tmux start-server \; source-file /dev/null \; kill-server 2>&1) && [ -z "$err" ]; then
           ok "tmux.conf loads without errors (via launcher -f routing)"
         else
           fail "tmux.conf: ''${err:-tmux exited non-zero}"
         fi
 
-        tmux_shell=$(fresh; ${self}/bin/tmux start-server \; show-option -gv default-shell \; kill-server 2>/dev/null)
+        tmux_shell=$(fresh; ${tested}/bin/tmux start-server \; show-option -gv default-shell \; kill-server 2>/dev/null)
         if [ "$tmux_shell" = "${zsh}/bin/zsh" ]; then
           ok "default-shell is zsh wrapper"
         else
           fail "default-shell is '$tmux_shell', expected '${zsh}/bin/zsh'"
         fi
 
-        cap=$(fresh; ${self}/bin/tmux start-server \; show-option -gqv @resurrect-capture-pane-contents \; kill-server 2>/dev/null)
+        cap=$(fresh; ${tested}/bin/tmux start-server \; show-option -gqv @resurrect-capture-pane-contents \; kill-server 2>/dev/null)
         if [ "$cap" = "on" ]; then
           ok "resurrect pane-content capture enabled"
         else
@@ -279,7 +319,7 @@ let
 
         # M-S/M-R call save.sh/restore.sh directly. resurrect.tmux only binds prefix
         # keys, unreachable with prefix None, and running it took most of every load.
-        if grep -q '^[[:space:]]*run-shell.*resurrect\.tmux' ${self}/.config/tmux/tmux.conf; then
+        if grep -q '^[[:space:]]*run-shell.*resurrect\.tmux' ${tested}/.config/tmux/tmux.conf; then
           fail "tmux.conf runs resurrect.tmux at every load"
         else
           ok "tmux.conf loads without running resurrect.tmux"
@@ -289,7 +329,7 @@ let
         # window/pane table, so -gw (a plain -g comes back empty). Off: a pane
         # could otherwise pass an OSC 52 straight to the terminal and set the
         # clipboard, around set-clipboard external.
-        passthrough=$(fresh; ${self}/bin/tmux start-server \; show-options -gwv allow-passthrough \; kill-server 2>/dev/null)
+        passthrough=$(fresh; ${tested}/bin/tmux start-server \; show-options -gwv allow-passthrough \; kill-server 2>/dev/null)
         if [ "$passthrough" = "off" ]; then
           ok "panes can't pass escape sequences through to the terminal"
         else
@@ -301,7 +341,7 @@ let
         # instead of printing it.
         binding() {
           fresh
-          ${self}/bin/tmux start-server \; list-keys -T "$1" \; kill-server 2>/dev/null |
+          ${tested}/bin/tmux start-server \; list-keys -T "$1" \; kill-server 2>/dev/null |
             while read -r _ _ _ key rest; do
               if [ "$key" = "$2" ]; then printf '%s\n' "$rest"; fi
             done
@@ -318,7 +358,7 @@ let
             *) fail "copy-mode-vi $key is '$copy', expected a copy-pipe -CP through copy-dedent.sh with the selection's corners" ;;
           esac
         done
-        cc=$(fresh; ${self}/bin/tmux start-server \; show -sv copy-command \; kill-server 2>/dev/null)
+        cc=$(fresh; ${tested}/bin/tmux start-server \; show -sv copy-command \; kill-server 2>/dev/null)
         case "$cc" in
           *copy-dedent.sh*) ok "copy-command goes through copy-dedent.sh" ;;
           *) fail "copy-command is '$cc', expected copy-dedent.sh" ;;
@@ -329,11 +369,11 @@ let
         # rectangle, which leaves the margin out already, a copy without
         # corners, as copy-command makes, and one that starts mid-line.
         dedents=$(
-          PATH=${self}/bin:$PATH
+          PATH=${tested}/bin:$PATH
           fresh
           tmux new-session -d sleep 60
           for c in '  a\n    b|0,0,6,1,0' 'a\n    b|2,0,6,1,0' 'a\n    b|6,1,2,0,0' 'a\n  b|2,0,6,1,1' '  a\n    b|' 'bar baz\nnext|4,0,3,1,0'; do
-            printf '%b' "''${c%%|*}" | sh ${self}/.config/tmux/scripts/copy-dedent.sh "''${c#*|}"
+            printf '%b' "''${c%%|*}" | sh ${tested}/.config/tmux/scripts/copy-dedent.sh "''${c#*|}"
             tmux show-buffer
             printf '/'
           done
@@ -350,7 +390,7 @@ let
         # back-to-indentation leaves the cursor: the copy is one paste buffer,
         # without the margin.
         yanked=$(
-          PATH=${self}/bin:$PATH
+          PATH=${tested}/bin:$PATH
           fresh
           tmux start-server \; set -g default-shell "$(command -v sh)" \; \
             new-session -d -s 1 -x 30 -y 5 "printf '%s\n' '  w=/tmp/x' '  cp a b'; sleep 60" \; \
@@ -387,7 +427,7 @@ let
         # (@wrange, @srange). The mouse bytes are typed into a client hosted in
         # a pane of a config-less tmux server.
         drags=$(
-          PATH=${self}/bin:$PATH
+          PATH=${tested}/bin:$PATH
           fresh
           tmux new-session -d -s 1 -n a sleep 60 \; set -g default-shell "$(command -v sh)" \; \
             new-window -d -t =1: -n b sleep 60 \; new-window -d -t =1: -n c sleep 60 \; \
@@ -467,7 +507,7 @@ let
         # Mouse handlers reset the drag flags only while one is set: setting any
         # option redraws every attached client in full, on every click.
         guarded='#{||:#{@wdrag},#{@sdrag}}" { set-option -g @wdrag 0'
-        keys=$(fresh; ${self}/bin/tmux start-server \; list-keys -T root \; kill-server 2>/dev/null)
+        keys=$(fresh; ${tested}/bin/tmux start-server \; list-keys -T root \; kill-server 2>/dev/null)
         case "''${keys//"$guarded"/}" in
           "$keys" | *"@wdrag 0"*) fail "a mouse handler resets the drag flags outside a drag" ;;
           *) ok "mouse handlers reset the drag flags only during a drag" ;;
@@ -543,7 +583,7 @@ let
         # the lines as UTF-8, which the build has no locale for; -T RGB: it
         # draws the colours as they are set.
         stacks=$(
-          PATH=${self}/bin:$PATH
+          PATH=${tested}/bin:$PATH
           fresh
           tmux start-server \; set -g default-shell "$(command -v sh)" \; new-session -d -s 1 -n w \; \
             resize-window -t =1: -x 50 -y 16 \; set-hook -g client-attached 'wait-for -S attached'
@@ -697,7 +737,7 @@ let
         # going a line down: they went the other way, the inverse of the
         # column. Each line is the header's, as drawn in the test above.
         middle=$(
-          PATH=${self}/bin:$PATH
+          PATH=${tested}/bin:$PATH
           fresh
           tmux start-server \; set -g default-shell "$(command -v sh)" \; new-session -d -s 1 -n w -x 80 -y 30
           until_() {
@@ -763,7 +803,7 @@ let
         # environment names, where claude.bash finds it. Then the stack's
         # panes and its open one, by name, and where b and c ran.
         ran=$(
-          PATH=${self}/bin:$PATH
+          PATH=${tested}/bin:$PATH
           fresh
           mkdir "$HOME/b dir" "$HOME/c dir"
           tmux start-server \; set -g default-shell "$(command -v sh)" \; new-session -d -s 1 -n w -x 80 -y 30
@@ -809,7 +849,7 @@ let
         # once that is no longer the pane it was pressed in. Each is shown by
         # its folder alone, as the paths may go through a symlink.
         dirs=$(
-          PATH=${self}/bin:$PATH
+          PATH=${tested}/bin:$PATH
           fresh
           mkdir "$HOME/start" "$HOME/one #S" "$HOME/two #S" "$HOME/three #S"
           tmux start-server \; set -g default-shell "$(command -v sh)" \; new-session -d -s 1 -n w -c "$HOME/start" \; \
@@ -865,7 +905,7 @@ let
         # the focused one, then how many panes wait in the stacks session, and
         # pane-border-indicators; the first also whether the window is zoomed.
         opened=$(
-          PATH=${self}/bin:$PATH
+          PATH=${tested}/bin:$PATH
           fresh
           tmux start-server \; set -g default-shell "$(command -v sh)" \; \
             new-session -d -s 1 -n w -x 50 -y 30 \; split-window -h -t =1:w \; \
@@ -913,7 +953,7 @@ let
         # does: the second M-h comes once the stacks session holds the first
         # pane folded, the session's STACKTEST changed in between.
         steps=$(
-          PATH=${self}/bin:$PATH
+          PATH=${tested}/bin:$PATH
           fresh
           tmux start-server \; set -g default-shell "$(command -v sh)" \; new-session -d -s 1 -n w -x 50 -y 30
           tmux set-hook -ga window-layout-changed "if -F '#{==:#{session_name},1}' { run-shell \"echo '#{P/i:#{?@stack_members,H,#{?@stack_head,O,P}}#{pane_height}#{?pane_active,*,} }' >>$HOME/layouts\" }"
@@ -973,7 +1013,7 @@ let
         # the shell header drew with, was made slow the same way, which a
         # header that draws without awk would pass untested.
         missed=$(
-          PATH=${self}/bin:$PATH
+          PATH=${tested}/bin:$PATH
           fresh
           slow=$HOME/slow slowed=$HOME/slowed real=$(command -v tmux)
           mkdir "$HOME/shim"
@@ -1047,7 +1087,7 @@ let
         # header's calls, those of them that read and wait in one, and the
         # second header's calls.
         calls=$(
-          PATH=${self}/bin:$PATH
+          PATH=${tested}/bin:$PATH
           fresh
           mkdir "$HOME/count"
           {
@@ -1109,7 +1149,7 @@ let
         # a column of three, M-h in the stack it makes, Alt+Shift+Z again,
         # then M-h on a lone pane in a window of its own.
         steps=$(
-          PATH=${self}/bin:$PATH
+          PATH=${tested}/bin:$PATH
           fresh
           mkdir "$HOME/steps"
           {
@@ -1152,13 +1192,13 @@ let
         # Every other test passes either way, the shell being whole, so this
         # one says which way it went.
         engine=$(
-          PATH=${self}/bin:$PATH
+          PATH=${tested}/bin:$PATH
           fresh
           tmux start-server \; set -g default-shell "$(command -v sh)" \; new-session -d -s 1 -n w
           tmux run-shell "sh \$PERMEANCE_TREE/.config/tmux/scripts/stack.sh toggle $(tmux display -p -t =1:w '#{pane_id}') '''"
           header() { tmux list-panes -t =1:w -F '#{?@stack_members,#{pane_current_command},}' | grep .; }
           want=tmux-stack
-          [ "''${STACK_ENGINE:-go}" != shell ] || want=sh
+          [ "''${TMUX_STACK:-}" != shell ] || want=sh
           for _ in $(seq 50); do
             [ "$(header)" = "$want" ] && break
             sleep 0.1
@@ -1167,11 +1207,11 @@ let
           tmux kill-server
         ) || true
         want=tmux-stack
-        [ "''${STACK_ENGINE:-go}" != shell ] || want=sh
+        [ "''${TMUX_STACK:-}" != shell ] || want=sh
         if [ "$engine" = "$want" ]; then
           ok "a server runs its stacks' steps and headers in $want, as its PATH has tmux-stack or not"
         else
-          fail "a stack's header made through stack.sh ran '$engine', expected '$want' (STACK_ENGINE ''${STACK_ENGINE:-go})"
+          fail "a stack's header made through stack.sh ran '$engine', expected '$want' (TMUX_STACK ''${TMUX_STACK:-unset})"
         fi
 
         # A header waits on an event of its own, one wait at a time, and none
@@ -1180,7 +1220,7 @@ let
         # pane was killed: the header stops in the sync that ends it, which it
         # runs having given up its wait, the call it kills for it.
         waits=$(
-          PATH=${self}/bin:$PATH
+          PATH=${tested}/bin:$PATH
           fresh
           tmux start-server \; set -g default-shell "$(command -v sh)" \; new-session -d -s 1 -n w
           toggle() { tmux run-shell "sh \$PERMEANCE_TREE/.config/tmux/scripts/stack.sh toggle $(tmux display -p -t =1:w '#{pane_id}') '''"; }
@@ -1221,7 +1261,7 @@ let
         # process runs it, for a header that is gone, with nothing folded,
         # after two splits; the panes keep their heights.
         released=$(
-          PATH=${self}/bin:$PATH
+          PATH=${tested}/bin:$PATH
           fresh
           tmux start-server \; set -g default-shell "$(command -v sh)" \; \
             new-session -d -s 1 -n w -x 50 -y 16 \; split-window -t =1:w \; split-window -t =1:w
@@ -1246,7 +1286,7 @@ let
         # idle. The stand-in claude runs as in the working-mark test below;
         # stack.sh stacks its pane as Alt+Shift+Z does, from run-shell.
         folded=$(
-          PATH=${self}/bin:$PATH
+          PATH=${tested}/bin:$PATH
           fresh
           cp ${pkgs.bash}/bin/bash "$HOME/.claude-wrapped"
           tmux start-server \; set -g default-shell "$(command -v sh)" \; \
@@ -1299,7 +1339,7 @@ let
         # in the test above, stacked as Alt+Shift+Z stacks a lone pane: it
         # folds under a new pane, which Ctrl+Tab's commands then fold for it.
         carried=$(
-          PATH=${self}/bin:$PATH
+          PATH=${tested}/bin:$PATH
           fresh
           cp ${pkgs.bash}/bin/bash "$HOME/.claude-wrapped"
           tmux start-server \; set -g default-shell "$(command -v sh)" \; \
@@ -1343,7 +1383,7 @@ let
         # into stacks. The key is pressed through an attached client, as in the
         # tests above.
         apart=$(
-          PATH=${self}/bin:$PATH
+          PATH=${tested}/bin:$PATH
           fresh
           tmux start-server \; set -g default-shell "$(command -v sh)" \; new-session -d -s 1 -n w \; \
             split-window -t =1:w \; set-hook -g client-attached 'wait-for -S attached'
@@ -1373,7 +1413,7 @@ let
         # into a client attached in a pane of a config-less tmux server, as the
         # drags above are. Each line is the window and pane the client is on.
         panes=$(
-          PATH=${self}/bin:$PATH
+          PATH=${tested}/bin:$PATH
           fresh
           tmux new-session -d -s 1 sleep 60 \; split-window -t =1: sleep 60 \; \
             split-window -t =1: sleep 60 \; new-window -d -t =1: sleep 60 \; \
@@ -1420,7 +1460,7 @@ let
         # that stack, left with one pane, ends: x2 stays in the window, beside
         # p and the second stack's header and open pane.
         through=$(
-          PATH=${self}/bin:$PATH
+          PATH=${tested}/bin:$PATH
           fresh
           tmux start-server \; set -g default-shell "$(command -v sh)" \; new-session -d -s 1 -n w \; \
             resize-window -t =1: -x 90 -y 20 \; set-hook -g client-attached 'wait-for -S attached'
@@ -1535,7 +1575,7 @@ let
         # the window's panes, H for a header, O for a stack's open pane and P
         # for another, then how many panes wait in the stacks session.
         turns=$(
-          PATH=${self}/bin:$PATH
+          PATH=${tested}/bin:$PATH
           fresh
           tmux start-server \; set -g default-shell "$(command -v sh)" \; new-session -d -s 1 -n w -x 80 -y 30
           x=$(tmux display -p -t =1:w '#{pane_id}')
@@ -1592,7 +1632,7 @@ let
         # folded pane is resized once more the first time it opens, and no
         # pane the time after.
         resized=$(
-          PATH=${self}/bin:$PATH
+          PATH=${tested}/bin:$PATH
           fresh
           w=$HOME/winch
           pane="sh -c 'trap \"echo >>$w\" WINCH; while :; do sleep 0.05; done'"
@@ -1635,7 +1675,7 @@ let
         # the stack at once; M-w opens d. The stack, left with one pane, then
         # ends: d stays in the window alone, and the stacks session goes.
         closed=$(
-          PATH=${self}/bin:$PATH
+          PATH=${tested}/bin:$PATH
           fresh
           tmux start-server \; set -g default-shell "$(command -v sh)" \; new-session -d -s 1 -n w -x 80 -y 30
           step() { tmux run-shell "sh \$PERMEANCE_TREE/.config/tmux/scripts/stack.sh $*"; }
@@ -1681,7 +1721,7 @@ let
         # is sleep, which macOS names after the file run, coreutils: its name
         # is read from tmux, and shown as <program>.
         titles=$(
-          PATH=${self}/bin:$PATH
+          PATH=${tested}/bin:$PATH
           fresh
           mkdir "$HOME/proj"
           tmux start-server \; set -g default-shell "$(command -v sh)" \; \
@@ -1729,7 +1769,7 @@ let
           while IFS=$'\t' read -r key widgets; do
             binds+=(bind -T zsh "$key" display-message "$widgets" ';')
           done <<<"$zsh_keys"
-          if listed=$(fresh; ${self}/bin/tmux start-server \; "''${binds[@]}" list-keys -T zsh \; list-keys -T root \; kill-server 2>&1); then
+          if listed=$(fresh; ${tested}/bin/tmux start-server \; "''${binds[@]}" list-keys -T zsh \; list-keys -T root \; kill-server 2>&1); then
             report=$(printf '%s\n' "$listed" | awk -v expected="$taken_on_purpose" '
               function add(s) { report = report (report == "" ? "" : "; ") s }
               $1 == "bind-key" {
@@ -1772,7 +1812,7 @@ let
         # them with \;, and a sourced line separates commands with a plain ;.
         swap=$(binding root C-S-9)
         order=$(
-          PATH=${self}/bin:$PATH
+          PATH=${tested}/bin:$PATH
           fresh
           tmux new-session -d -s t -n a sleep 60 \; \
             new-window -d -n b sleep 60 \; new-window -d -n c sleep 60
@@ -1801,7 +1841,7 @@ let
         # its format for the newest session. New windows run sh, so that is
         # their name.
         overflow=$(
-          PATH=${self}/bin:$PATH
+          PATH=${tested}/bin:$PATH
           fresh
           mkdir "$HOME/C#S"
           tmux new-session -d -s 1 -n a -c "$HOME/C##S" sleep 60 \; \
@@ -1836,7 +1876,7 @@ let
         # session, C-M-Enter does nothing, and shows nothing over the pane
         # (send-keys -K prints what a binding's run-shell would show there).
         moves=$(
-          PATH=${self}/bin:$PATH
+          PATH=${tested}/bin:$PATH
           fresh
           tmux new-session -d -s 1 -n a sleep 60 \; new-window -d -t =1: -n b sleep 60 \; \
             new-window -d -t =1: -n c sleep 60 \; select-window -t =1:2 \; \
@@ -1880,7 +1920,7 @@ let
         # client is on. Each step waits up to 5 s for its line: a stack's
         # header syncs on its own.
         panemoves=$(
-          PATH=${self}/bin:$PATH
+          PATH=${tested}/bin:$PATH
           fresh
           tmux start-server \; set -g default-shell "$(command -v sh)" \; new-session -d -s 1 \; \
             split-window -h -t =1: \; new-window -d -t =1: \; new-window -d -t =1: \; \
@@ -1953,7 +1993,7 @@ let
         # When a session closes, the numbered ones close up to 1..N, a session
         # 0 too (plain `tmux` names its first session 0): 0 1 3 becomes 1 2 3.
         renumber=$(
-          PATH=${self}/bin:$PATH
+          PATH=${tested}/bin:$PATH
           fresh
           tmux new-session -d sleep 60 \; new-session -d -s 1 sleep 60 \; \
             new-session -d -s 2 sleep 60 \; new-session -d -s 3 sleep 60 \; kill-session -t =2
@@ -1995,7 +2035,7 @@ let
         # for one not in @colors. The client draws UTF-8 (-u) and 24-bit color
         # (-T RGB), as Alacritty takes them.
         colors=$(
-          PATH=${self}/bin:$PATH
+          PATH=${tested}/bin:$PATH
           fresh
           tmux new-session -d -s 1 -n a sleep 60 \; new-window -d -t =1: -n b sleep 60 \; \
             set -t =1: @label 'Docs review' \; set-hook -g client-attached 'wait-for -S attached'
@@ -2189,7 +2229,7 @@ let
         # to the one before it by number: closing 2 lands on 1, where
         # detach-on-destroy picks 10.
         cycle=$(
-          PATH=${self}/bin:$PATH
+          PATH=${tested}/bin:$PATH
           fresh
           tmux new-session -d -s 1 sleep 60 \; set-hook -g client-attached 'wait-for -S attached'
           for n in 2 3 4 5 6 7 8 9 10; do tmux new-session -d -s "$n" sleep 60; done
@@ -2229,7 +2269,7 @@ let
           mkdir "$HOME/bin"
           printf '%s\n' '#!${pkgs.bash}/bin/sh' 'printf "%s\n" "$1" >>"$HOME/opened"' >"$HOME/bin/xdg-open"
           chmod +x "$HOME/bin/xdg-open"
-          PATH=$HOME/bin:${self}/bin:$PATH
+          PATH=$HOME/bin:${tested}/bin:$PATH
           fresh
           tmux start-server \; set -g default-shell "$(command -v sh)" \; \
             new-session -d -s 1 -x 30 -y 9 "printf '%s\n' 'no link here' 'go to https://a.example/p.' '(see <https://b.example/q>)' 'wiki https://c.example/a_(b)).' 'https://d.example/0123456789abcdef'; printf '\033]8;;https://e.example/z\033\\\\the docs\033]8;;\033\\\\\n'; sleep 60" \; \
@@ -2285,9 +2325,9 @@ let
         # the client's 100 columns; and in the folded pane, which opens in its
         # stack first. Last, a jump to the other pane of a zoomed window.
         searched=$(
-          PATH=${pkgs.fzf}/bin:${self}/bin:$PATH
+          PATH=${pkgs.fzf}/bin:${tested}/bin:$PATH
           fresh
-          script=${self}/.config/tmux/scripts/search-panes.sh
+          script=${tested}/.config/tmux/scripts/search-panes.sh
           wrapped="start $(printf 'w%.0s' $(seq 30))     end"
           tmux start-server \; set -g default-command 'sleep 60' \; \
             new-session -d -s 1 -n one -x 30 -y 6 "echo alpha; echo; echo 'needle one'; echo alpha; sleep 60" \; \
@@ -2396,7 +2436,7 @@ let
 
         # Closing a session's last window moves its clients to the previous
         # session, the one left of it in the status bar, instead of detaching.
-        dod=$(fresh; ${self}/bin/tmux start-server \; show -gv detach-on-destroy \; kill-server 2>/dev/null)
+        dod=$(fresh; ${tested}/bin/tmux start-server \; show -gv detach-on-destroy \; kill-server 2>/dev/null)
         if [ "$dod" = "previous" ]; then
           ok "closing a session's last window focuses the previous session"
         else
@@ -2405,7 +2445,7 @@ let
 
         # Sessions render sorted by their number (not #{S:}'s creation order) so a
         # drag can reorder them; the sort is unrolled one filtered pass per number.
-        sl=$(fresh; ${self}/bin/tmux start-server \; show -gv status-left \; kill-server 2>/dev/null)
+        sl=$(fresh; ${tested}/bin/tmux start-server \; show -gv status-left \; kill-server 2>/dev/null)
         case "$sl" in
           *"session_name},1}"*"session_name},2}"*"session_name},3}"*) ok "status-left renders sessions sorted by number" ;;
           *) fail "status-left is not the number-sorted unroll: '$sl'" ;;
@@ -2420,7 +2460,7 @@ let
         # ranges. In the bar as tmux expands it, ( and ) below are where a
         # range starts and ends, and ranges that touch leave no cell between.
         ranges=$(
-          PATH=${self}/bin:$PATH
+          PATH=${tested}/bin:$PATH
           fresh
           tmux new-session -d -s 1 -n a sleep 60 \; new-window -d -t =1: -n b sleep 60 \; \
             new-session -d -s 2 sleep 60 \; display -p -t =1: '#{E:status-format[0]}'
@@ -2441,7 +2481,7 @@ let
         # name of one to three words in place of its program: switching
         # sessions or windows runs the labeller, and M-N pins a typed label or
         # asks the model again.
-        label=$(fresh; ${self}/bin/tmux start-server \; show -gv status-left \; show -gv @wsession \; show -gv window-status-current-format \; show -gv window-status-format \; show-hooks -g \; kill-server 2>/dev/null)$(binding root M-N)
+        label=$(fresh; ${tested}/bin/tmux start-server \; show -gv status-left \; show -gv @wsession \; show -gv window-status-current-format \; show -gv window-status-format \; show-hooks -g \; kill-server 2>/dev/null)$(binding root M-N)
         case "$label" in
           *"session_name},10}"*"#{E:@wsession}"*",9}},#{p/#{E:@label_pad}/;s/"*";E:@label_cut}  ,}"*"#I #{?@wlabel,#{@wlabel},#W}"*"#I #{?@wlabel,#{@wlabel},#W}"*"client-session-changed[0] run-shell"*tmux-session-name*"session-window-changed[0] run-shell"*tmux-session-name*"@label_pin"*"tmux-session-name -force"*) ok "the bar shows the session's AI label, with no number before it, and the windows' AI names, refreshed on switches; M-N sets the label" ;;
           *) fail "status-left / @wsession label / window formats / label hooks / M-N are '$label'" ;;
@@ -2458,7 +2498,7 @@ let
         # up, as claude's are: a title tmux reads while it runs a hook's
         # commands, as it does making a session, runs no hook, and stays.
         kitty=$(
-          PATH=${self}/bin:$PATH
+          PATH=${tested}/bin:$PATH
           fresh
           q="printf '\033_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\033\\\\'"
           title() { printf '%s' "printf '\033]2;$1\033\\\\'"; }
@@ -2501,7 +2541,7 @@ let
         # the build has no UTF-8 locale, and tmux would print a non-ASCII mark
         # as _.
         working=$(
-          PATH=${self}/bin:$PATH
+          PATH=${tested}/bin:$PATH
           fresh
           cp ${pkgs.bash}/bin/bash "$HOME/.claude-wrapped"
           tmux start-server \; set -g default-shell "$(command -v sh)" \; \
@@ -2534,7 +2574,7 @@ let
         # themselves: tmux.conf's are the ones breathFrames makes from
         # @colors; else the lines to put there.
         breath=$(
-          PATH=${self}/bin:$PATH
+          PATH=${tested}/bin:$PATH
           fresh
           cp ${pkgs.bash}/bin/bash "$HOME/.claude-wrapped"
           claude() { echo "exec -a claude $HOME/.claude-wrapped -c 'tmux wait-for -S $1; sleep 60; :'"; }
@@ -2635,7 +2675,7 @@ let
 
         # Programs inside tmux can neither set nor read the clipboard through it,
         # and messages still clear the status line they are drawn over (tmux 3.7+).
-        opts=$(fresh; ${self}/bin/tmux start-server \; show -sv set-clipboard \; show -sv get-clipboard \; show -gv message-style \; kill-server 2>/dev/null)
+        opts=$(fresh; ${tested}/bin/tmux start-server \; show -sv set-clipboard \; show -sv get-clipboard \; show -gv message-style \; kill-server 2>/dev/null)
         case "$opts" in
           external*off*fill=terminal*) ok "panes can't set or read the clipboard; messages clear the status line" ;;
           *) fail "set-clipboard / get-clipboard / message-style are '$opts'" ;;
@@ -2643,7 +2683,7 @@ let
 
         # tmux can't detect that Alacritty takes synchronized updates; without
         # them, the cursor blinks on every move in fzf.
-        features=$(fresh; ${self}/bin/tmux start-server \; show -sv terminal-features \; kill-server 2>/dev/null)
+        features=$(fresh; ${tested}/bin/tmux start-server \; show -sv terminal-features \; kill-server 2>/dev/null)
         case "$features" in
           *alacritty:sync*) ok "tmux synchronizes its redraws in Alacritty" ;;
           *) fail "terminal-features lacks alacritty:sync: '$features'" ;;
@@ -2654,7 +2694,7 @@ let
         # panes do. Shown as a client draws it: a popup's blank cell, typed
         # nothing into, carries no background colour.
         popup=$(
-          PATH=${self}/bin:$PATH
+          PATH=${tested}/bin:$PATH
           fresh
           tmux start-server \; set -g default-shell "$(command -v sh)" \; \
             new-session -d -s 1 sleep 60 \; set-hook -g client-attached 'wait-for -S attached'
