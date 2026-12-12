@@ -48,6 +48,18 @@
 # no space, and set -f keeps a word from globbing.
 # shellcheck disable=SC2086,SC2046
 set -f
+
+# These steps and the header (stack-header.sh) are tmux-stack's, the same in
+# Go (packages/tmux-stack), wherever the tmux server's PATH has it, as the
+# terminal's tools put it there: this script and stack-header.sh hand over to
+# it whole, and run their own shell only for a server whose PATH hasn't it,
+# one started before the rebuild that brought it, until it restarts or its
+# PATH names it (tmux set-environment -g PATH). A server's steps so all go
+# one way; a header drawing in shell when its PATH changed draws on in shell
+# until its stack ends. The shell goes once no server runs it and the restore
+# of Claude's sessions (claude.bash) calls tmux-stack itself.
+command -v tmux-stack >/dev/null 2>&1 && exec tmux-stack "$@"
+
 dir=${0%/*}
 step=$1
 shift
