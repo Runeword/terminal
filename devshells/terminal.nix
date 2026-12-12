@@ -87,6 +87,22 @@ let
       '';
     }
     {
+      name = "keys-sync";
+      doc = "write tmux's key table (wrappers/tmux/keys.nix) into alacritty.toml";
+      text = ''
+        file=sources/.config/alacritty/alacritty.toml
+        block=$(mktemp)
+        trap 'rm -f "$block" "$file.new"' EXIT
+        nix eval --raw .#tmux.passthru.keys.alacritty >"$block"
+        awk -v blockfile="$block" '
+          /^  # keys.nix begin/ { print; while ((getline line < blockfile) > 0) print line; skip = 1; next }
+          /^  # keys.nix end$/ { skip = 0 }
+          !skip
+        ' "$file" >"$file.new"
+        mv "$file.new" "$file"
+      '';
+    }
+    {
       name = "smoke";
       doc = "run wrapper smoke tests";
       text = ''
