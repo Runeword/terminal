@@ -88,6 +88,34 @@
       };
     };
   };
+  # Alacritty sends Ctrl+Alt+<n> as CSI-u, the code point of <n> with modifier
+  # 7 (Ctrl+Alt), which tmux reads as C-M-<n>, the keys that move the current
+  # pane to window <n> (tmux.conf; the tmux smoke test types the sequence).
+  # Nothing else reads alacritty.toml before a terminal opens, so this fails
+  # too on a file that no longer parses. A Nix string holds no NUL, which the
+  # link hint's regex escapes as \u0000: that escape is read as \u0001. Lists
+  # the digits that send anything else.
+  testAlacrittySendsCtrlAltDigitsAsCsiU = {
+    expr =
+      let
+        config = builtins.fromTOML (
+          builtins.replaceStrings [ "\\u0000" ] [ "\\u0001" ] (
+            builtins.readFile ../sources/.config/alacritty/alacritty.toml
+          )
+        );
+        esc = builtins.fromJSON ''"\u001b"'';
+        sends =
+          digit:
+          lib.any (
+            binding:
+            binding.key or null == "Key${toString digit}"
+            && binding.mods or null == "Control|Alt"
+            && binding.chars or null == "${esc}[${toString (48 + digit)};7u"
+          ) config.keyboard.bindings;
+      in
+      lib.filter (digit: !sends digit) (lib.range 0 9);
+    expected = [ ];
+  };
   # flake.nix spells out the ref of every input it fetches over ssh: a
   # claude-sandbox session's git shim refuses the ls-remote nix would use to
   # find the default branch, so updating one without a ref fails there, and
