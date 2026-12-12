@@ -23,14 +23,15 @@
 .config/shell/variables.sh
 .config/shell/aliases.sh
 .config/shell/functions
-# The leader-key command table: the leader-aliases plugin's widget
-# (.config/zsh/plugins/leader-aliases, pinned above with .config/zsh) renders
-# it and runs the picked chord's cmd in the host shell — accept-line
-# for the default run mode, eval for eval entries — on every leader press.
-# Writable, a session could rewrite a familiar chord into its own host command;
-# this is the data the pinned widget executes, moved out of the pinned
-# functions/ dir, so pinned with it.
-.config/shell/leader.conf
+# The leader-key command table, leader-aliases/leader.conf: the leader-aliases
+# plugin's widget (.config/zsh/plugins/leader-aliases, pinned above with
+# .config/zsh) renders it and runs the picked chord's cmd in the host shell —
+# accept-line for the default run mode, eval for eval entries — on every
+# leader press. Writable, a session could rewrite a familiar chord into its
+# own host command. Its directory, which holds nothing else, is pinned rather
+# than the file: an editor that saves by replacing the file would drop a
+# file's pin from the sessions running, while a directory's holds.
+.config/leader-aliases
 # GIT_CONFIG_GLOBAL for the wrapped git — so for the git-shim, and for
 # starship at every prompt: core.hooksPath would sidestep the launcher's
 # .git/hooks lock, and core.fsmonitor, `!` aliases and filters run commands
