@@ -215,6 +215,19 @@ bindings = [
   { key = "(", mods = "Alt|Shift", chars = "\u001B[57;4u" },
   { key = ")", mods = "Alt|Shift", chars = "\u001B[48;4u" },
 
+  # Ctrl+Alt+<n> -> CSI-u C-M-<n> (mod 7 = Ctrl+Alt), base codepoint like the keys
+  # above. tmux binds these to "move the current pane to window <n>" (see tmux.conf).
+  { key = "Key1", mods = "Control|Alt", chars = "\u001B[49;7u" },
+  { key = "Key2", mods = "Control|Alt", chars = "\u001B[50;7u" },
+  { key = "Key3", mods = "Control|Alt", chars = "\u001B[51;7u" },
+  { key = "Key4", mods = "Control|Alt", chars = "\u001B[52;7u" },
+  { key = "Key5", mods = "Control|Alt", chars = "\u001B[53;7u" },
+  { key = "Key6", mods = "Control|Alt", chars = "\u001B[54;7u" },
+  { key = "Key7", mods = "Control|Alt", chars = "\u001B[55;7u" },
+  { key = "Key8", mods = "Control|Alt", chars = "\u001B[56;7u" },
+  { key = "Key9", mods = "Control|Alt", chars = "\u001B[57;7u" },
+  { key = "Key0", mods = "Control|Alt", chars = "\u001B[48;7u" },
+
   { key = "Return", mods = "Control|Alt", chars = "\u001B[13;7u" },
   { key = "Return", mods = "Control|Alt|Shift", chars = "\u001B[13;8u" },
 ]
