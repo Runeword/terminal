@@ -25,10 +25,10 @@
   # (sources/.config/shell/functions/git.bash); on packages.tools PATH so
   # __git_pick_files invokes it by bare name.
   (import ./git/stash-hunks { inherit pkgs; })
-  # Renders sources/.config/shell/leader.conf into the fzf rows behind the
-  # leader-key picker (the sources/.config/zsh/plugins/leader-aliases zsh
-  # plugin), and lines up its columns for leader-aliases-edit (-fmt). Here so
-  # it lands in packages.tools and is on the interactive PATH inside the
+  # Renders sources/.config/leader-aliases/leader.conf into the fzf rows
+  # behind the leader-key picker (the sources/.config/zsh/plugins/leader-aliases
+  # zsh plugin), and lines up its columns for leader-aliases-edit (-fmt). Here
+  # so it lands in packages.tools and is on the interactive PATH inside the
   # terminal, where the zle widget and leader-aliases-edit invoke it by bare
   # name.
   (import ./leader-aliases { inherit pkgs; })
