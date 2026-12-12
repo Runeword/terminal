@@ -190,7 +190,7 @@ let
   # server, every pane and every run-shell job, whatever terminal or shell
   # starts it: this tmux itself (out/bin), which the scripts and tmux-stack
   # call, and which has to be the server's own version; the stack's steps
-  # (tmux-stack); the AI labeller, given (the tests' has no model); fzf, for
+  # (tmux-stack); the AI labeller, given; fzf, for
   # the pickers and the pane search; flock and setsid (util-linux); bash, for
   # the resurrect plugin; the GNU tools the scripts are tested with; and on
   # Linux xdg-open, to open a link (macOS's open is the system's). So tmux
@@ -212,7 +212,7 @@ let
     ]
     ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.xdg-utils ];
   launcher =
-    labeller:
+    pathPrefix:
     permeance.installLauncher {
       binName = "tmux";
       compiled = true;
@@ -220,30 +220,57 @@ let
         TMUX_SHELL = "${zsh}/bin/zsh";
         NIX_OUT_TMUX = permeance.out;
       };
-      pathPrefix = helpers labeller;
+      inherit pathPrefix;
       flags = [
         "-f"
         "${permeance.root}/.config/tmux/tmux.conf"
       ];
     };
-  # The tmux the tests run: this one, but with the labeller built without its
-  # model (tmuxSessionName), which the hooks start on every session and window
-  # switch: the model would take its 1.3 GB and a minute a call.
+  paths = [
+    pkgs.tmux
+    config
+    (pkgs.writeTextDir "share/tmux/kitty.conf" keys.kitty)
+  ];
+  # The keys this tmux wants from a terminal (keys.nix).
+  keys = import ./keys.nix { inherit (pkgs) lib; };
+  # Loads a kitty.conf as kitty does and says whether every map in it is the
+  # one kitty runs for its key: kitty runs a key's last map, a later one
+  # winning over its own shortcut for the key (keys.py, matching_key_actions).
+  kittyCheck = pkgs.writeText "kitty-keys-check.py" ''
+    import sys
+    from kitty.config import load_config
+    from kitty.options.utils import parse_shortcut
+    path = sys.argv[1]
+    keymap = load_config(path).keyboard_modes[""].keymap
+    maps, lost = 0, []
+    for line in open(path):
+        if line.startswith("map "):
+            maps += 1
+            _, shortcut, action = line.rstrip("\n").split(" ", 2)
+            defs = keymap.get(parse_shortcut(shortcut), [])
+            if not defs or defs[-1].definition != action:
+                lost.append(shortcut)
+    print("every map wins" if maps and not lost else f"{maps} maps, lost: {lost}")
+  '';
+  # The tmux the tests run: this one without the helpers. A pane a tmux
+  # client makes (split-window from a step, say) takes that client's
+  # environment, whose PATH the launcher starts with the helpers, so they
+  # would come before the stand-ins the tests put first on the server's PATH:
+  # a tmux that counts or slows the header's calls, an xdg-open that records,
+  # an fzf that picks. The tests put the real ones on the PATH themselves, the
+  # labeller without its model, which would take 1.3 GB and a minute a call on
+  # every session and window switch; the self-contained test checks the
+  # helpers.
   tested = pkgs.symlinkJoin {
     name = "tmux-with-config";
-    paths = [
-      pkgs.tmux
-      config
-    ];
-    postBuild = launcher tmuxSessionName;
+    inherit paths;
+    postBuild = launcher [ ];
   };
   self = pkgs.symlinkJoin {
     name = "tmux-with-config";
-    paths = [
-      pkgs.tmux
-      config
-    ];
-    postBuild = launcher (import ../../packages/tmux-session-name { inherit pkgs; });
+    inherit paths;
+    postBuild = launcher (helpers (import ../../packages/tmux-session-name { inherit pkgs; }));
+    passthru.keys = keys;
     passthru.tests.windows = topic "windows" {
       description = "Each window key, typed into an attached client as Alacritty sends it, does what tmux.conf says: Ctrl+<n> goes to window <n> or back where the client came from, the next and previous window keys go round, the move keys carry the window one place or to window <n>, the client following it, Ctrl+Shift+<n> flashing it, M-t opens a window after the current one in the pane's directory, M-w and M-W close a pane, a window or a session and go to the next or previous one, the numbers closing up, the session moves go round and close the session a window leaves empty, the picker takes the client to each window its cursor goes to, a click on the bar goes to the nearer window, and a window shows the labeller's name for it in place of its program's, which it shows cut to 6 characters while it has none";
       replacements = {
@@ -258,6 +285,17 @@ let
       replacements = {
         tmux = tested;
       };
+    };
+    passthru.tests.kitty = permeance.tests.mkSmoke {
+      name = "tmux-kitty";
+      description = "kitty loads the key include this tmux ships (share/tmux/kitty.conf, from keys.nix) as written, and runs each of its maps for its key, over kitty's own shortcut for it";
+      script = ''
+        said=$(${pkgs.kitty}/bin/kitty +runpy "import runpy, sys; sys.argv = ['check', '${tested}/share/tmux/kitty.conf']; runpy.run_path('${kittyCheck}', run_name='__main__')" 2>&1) || true
+        case $said in
+          *"every map wins"*) ok "kitty sends what the key table says for each key of the include, over its own shortcuts" ;;
+          *) fail "kitty and the include: $said" ;;
+        esac
+      '';
     };
     passthru.tests.shellcheck = pkgs.testers.shellcheck {
       name = "tmux-tests";
@@ -276,7 +314,7 @@ let
     });
     passthru.tests.smoke = permeance.tests.mkSmoke {
       name = "tmux";
-      description = "Verify tmux config loads without errors, uses the zsh wrapper, enables resurrect pane-content capture, turns passthrough off, copies through copy-dedent.sh, one paste buffer per copy without the indentation its lines share on screen, opens the link under the copy-mode cursor on Ctrl+Enter, searches the text of every pane, scrollback and folded panes included, on Alt+/ and goes to the line picked, in copy mode, centred and marked, opens the pane below on Alt+H, in three tmux calls, into a stack unless its column holds panes side by side, from a zoomed pane too, in one step that shows the new pane only where it stays, with its session's environment, in the directory of the pane it is pressed in, goes to the next and previous pane on Ctrl+Tab and Ctrl+Shift+Tab, through a stack's panes in tmux alone, waiting on no lock, as a click on a header's title and M-w/M-W in a stack do, and resizes no pane as it switches, nor takes a working Claude's mark off the bar for a redraw as it folds the Claude away, stacks a column's panes on Alt+Shift+Z, in two tmux calls, the focused one open under a list of the stack's titles, its own on the middle line, the last with two, the previous pane's right above it and the next pane's right under it, so that Ctrl+Tab goes down the list as down a column, each a plain line led by its pane's number in the stack, which a click opens, the border under the list in the focus colour and no empty row at the window's bottom, the folded panes waiting in a session of their own that the session keys leave out, the list drawn again, once, for every change to its stack and for none to another's, those that come while it draws included, each draw one tmux call, a header leaving no wait behind as it ends, and unstacks them again, in two calls too, a header that goes after its stack was taken apart leaving the window's panes as they are, the steps that change a stack taking turns on a lock that one which dies leaves to the others at once, the steps and headers running in Go (tmux-stack) wherever the server's PATH has it, takes none of zsh's default keys but those it means to, reorders windows by dragging their status-bar name, renders sessions sorted-by-number so they can be dragged to reorder too, picks the nearer name when a click on the bar falls between two, keeps M-t's window after the current one in a full session by pushing the session's last window into a new session next to it, moves a window to another session without leaving a gap in the window numbers of the one it left, moves the current pane to window <n> on Ctrl+Alt+<n> as Alacritty sends it, beside that window's active pane, the client following it, a stack's open pane leaving its stack, and with no window <n> to a new window after the last, closes the session numbers up to 1..N even from a session 0, gives each session a color of its own, which a thin line under the window list is drawn in, dimmed but under the current window and the spaces at its ends, shows the current session's AI label three spaces after the session numbers, the window list staying centred as if alone, goes to the next and previous session by number and lands a client whose session closes on the one before it by number, shows each window's AI name of one to three words in place of its program, the names and the session's label made on session and window switches, the label also set with M-N, marks the windows and sessions whose Claude is working, each mark breathing in its session's color, the current window's and your session's too, draws popups on the terminal's background, and tells tmux that Alacritty takes synchronized updates";
+      description = "Verify tmux config loads without errors, uses the zsh wrapper, enables resurrect pane-content capture, turns passthrough off, copies through copy-dedent.sh, one paste buffer per copy without the indentation its lines share on screen, opens the link under the copy-mode cursor on Ctrl+Enter, searches the text of every pane, scrollback and folded panes included, on Alt+/ and goes to the line picked, in copy mode, centred and marked, opens the pane below on Alt+H, in three tmux calls, into a stack unless its column holds panes side by side, from a zoomed pane too, in one step that shows the new pane only where it stays, with its session's environment, in the directory of the pane it is pressed in, goes to the next and previous pane on Ctrl+Tab and Ctrl+Shift+Tab, through a stack's panes in tmux alone, waiting on no lock, as a click on a header's title and M-w/M-W in a stack do, and resizes no pane as it switches, nor takes a working Claude's mark off the bar for a redraw as it folds the Claude away, stacks a column's panes on Alt+Shift+Z, in two tmux calls, the focused one open under a list of the stack's titles, its own on the middle line, the last with two, the previous pane's right above it and the next pane's right under it, so that Ctrl+Tab goes down the list as down a column, each a plain line led by its pane's number in the stack, which a click opens, the border under the list in the focus colour and no empty row at the window's bottom, the folded panes waiting in a session of their own that the session keys leave out, the list drawn again, once, for every change to its stack and for none to another's, those that come while it draws included, each draw one tmux call, a header leaving no wait behind as it ends, and unstacks them again, in two calls too, a header that goes after its stack was taken apart leaving the window's panes as they are, the steps that change a stack taking turns on a lock that one which dies leaves to the others at once, the steps and headers running in Go (tmux-stack) wherever the server's PATH has it, takes none of zsh's default keys but those it means to, reorders windows by dragging their status-bar name, renders sessions sorted-by-number so they can be dragged to reorder too, picks the nearer name when a click on the bar falls between two, keeps M-t's window after the current one in a full session by pushing the session's last window into a new session next to it, moves a window to another session without leaving a gap in the window numbers of the one it left, moves the current pane to window <n> on Ctrl+Alt+<n> as Alacritty sends it, beside that window's active pane, the client following it, a stack's open pane leaving its stack, and with no window <n> to a new window after the last, closes the session numbers up to 1..N even from a session 0, gives each session a color of its own, which a thin line under the window list is drawn in, dimmed but under the current window and the spaces at its ends, shows the current session's AI label three spaces after the session numbers, the window list staying centred as if alone, goes to the next and previous session by number and lands a client whose session closes on the one before it by number, shows each window's AI name of one to three words in place of its program, the names and the session's label made on session and window switches, the label also set with M-N, marks the windows and sessions whose Claude is working, each mark breathing in its session's color, the current window's and your session's too, draws popups on the terminal's background, tells tmux that Alacritty and kitty take synchronized updates, and brings the programs its config starts on its own PATH, from a PATH that has none of them";
       script = ''
         # Each $(…) below runs its tmux server in a socket directory of its
         # own (fresh): kill-server returns before the server has exited, and a
@@ -308,6 +346,31 @@ let
           ok "default-shell is zsh wrapper"
         else
           fail "default-shell is '$tmux_shell', expected '${zsh}/bin/zsh'"
+        fi
+
+        # The tmux the terminal and nix run .#tmux start brings what its
+        # config and scripts start (helpers, above): started from a PATH that
+        # holds none of them, as a terminal other than this one can give it,
+        # its run-shell jobs find each in the store, its own tmux among them.
+        # Its labeller's hooks are taken off first: this one has its model,
+        # which takes 1.3 GB and a minute a call. The tests below run a tmux
+        # without the helpers (tested), which they put on the PATH themselves.
+        missing=$(
+          fresh
+          bare() { env -i HOME="$HOME" TMUX_TMPDIR="$TMUX_TMPDIR" PATH=/nonexistent ${self}/bin/tmux "$@"; }
+          bare start-server \; set -s exit-empty off \; set-hook -gu client-session-changed \; set-hook -gu session-window-changed
+          for c in tmux tmux-stack tmux-session-name fzf flock setsid awk${pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isLinux " xdg-open"}; do
+            case $(bare run-shell "command -v $c") in
+              /nix/store/*) ;;
+              *) printf '%s ' "$c" ;;
+            esac
+          done
+          bare kill-server
+        ) || true
+        if [ -z "$missing" ]; then
+          ok "tmux brings the programs its config starts, from a PATH that has none of them"
+        else
+          fail "tmux started from a bare PATH found no $missing"
         fi
 
         cap=$(fresh; ${tested}/bin/tmux start-server \; show-option -gqv @resurrect-capture-pane-contents \; kill-server 2>/dev/null)
