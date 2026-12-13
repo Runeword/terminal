@@ -30,8 +30,10 @@
 #                             format (-c), or the session's directory without
 #                             it: M-h passes the pane's, with any # doubled.
 #                             With <command> it runs that command there, as
-#                             the restore of Claude's sessions opens each pane
-#                             of a stack after its first (claude.bash)
+#                             the restore of Claude's sessions opens each
+#                             session of a stack after its first, and the
+#                             shell without, as it opens the stack's other
+#                             panes (claude.bash)
 #   add <pane> [<dir> [<command>]]
 #                             open a new pane into the pane's stack
 #   sync <header>             bring a stack in line with its panes: forget the
