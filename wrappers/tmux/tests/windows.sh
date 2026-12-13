@@ -235,6 +235,11 @@ expected='C-S-1 1:1a* 1:2b 1:3c;C-S-3 1:1c 1:2b 1:3a*;C-S-3 1:1a* 1:2b 1:3c;C-S-
 if [ "$moved" = "$expected" ]; then
   ok "Ctrl+Shift+<n> moves the window to window <n>'s place, back where it came from in window <n>, after the last with no window <n>, the client following it, and flashes its name bold"
 else
+  # The bytes the client drew up to each 3 a, ESC shown as ^[: they tell a
+  # bold sent in another form from no bold sent, as when its redraw came after
+  # the quarter second. On macOS CI the flash went missing (flash -).
+  echo '  what the client drew up to each 3 a:'
+  cat -v "$HOME/drawn" | grep -o '.\{0,60\}3 a' | sed 's/^/    /' || true
   fail "Ctrl+Shift+1 at the start, Ctrl+Shift+3 twice, Ctrl+Shift+2 and Ctrl+Shift+0 on a, b, c, then how the moved window was drawn, left '$moved', expected '$expected'"
 fi
 
@@ -264,6 +269,40 @@ if [ "$opened" = "$expected" ]; then
   ok "M-t opens a window right after the current one, in the directory of the pane it is pressed in, # included, the client going to it"
 else
   fail "M-t on a, then on b, the last, left '$opened', expected '$expected'"
+fi
+
+# M-n opens a new session between the client's session and the next one: the
+# new session takes the number after the client's, the sessions from that
+# number on moving one number up, and the client goes to it. From the last
+# session, the new one comes after it; from a session without a number, after
+# the last, in tmux alone while the numbers run 1..N, and through
+# __tmux_new_session (tmux.sh) with a session 0. Alacritty sends M-n as ESC n.
+# Each line is the key, then the windows, * on the client's: a new session's
+# window runs sh, which names it.
+added=$(
+  serve set -g default-shell "$sh" \; new-session -d -s 1 -n a sleep 60 \; \
+    new-session -d -s 2 -n b sleep 60 \; new-session -d -s 3 -n c sleep 60 \; \
+    new-session -d -s work -n w sleep 60
+  attach 1
+  step() {
+    press "$2"
+    printf '%s %s\n' "$1" "$(until_ "$3" layout)"
+  }
+  step M-n '\033n' '1:1a 2:1sh* 3:1b 4:1c work:1w'
+  tmux switch-client -c "$client" -t =4
+  step M-n '\033n' '1:1a 2:1sh 3:1b 4:1c 5:1sh* work:1w'
+  tmux switch-client -c "$client" -t =work
+  step M-n '\033n' '1:1a 2:1sh 3:1b 4:1c 5:1sh 6:1sh* work:1w'
+  tmux new-session -d -s 0 -n z sleep 60 \; switch-client -c "$client" -t =work
+  step M-n '\033n' '0:1z 1:1a 2:1sh 3:1b 4:1c 5:1sh 6:1sh 7:1sh* work:1w'
+  finish
+) || true
+added=$(printf '%s\n' "$added" | tr '\n' ';')
+expected='M-n 1:1a 2:1sh* 3:1b 4:1c work:1w;M-n 1:1a 2:1sh 3:1b 4:1c 5:1sh* work:1w;M-n 1:1a 2:1sh 3:1b 4:1c 5:1sh 6:1sh* work:1w;M-n 0:1z 1:1a 2:1sh 3:1b 4:1c 5:1sh 6:1sh 7:1sh* work:1w;'
+if [ "$added" = "$expected" ]; then
+  ok "M-n opens a session between the client's and the next one, the sessions after it moving one number up, after the last from the last session or from one without a number, with a session 0 too, and the client goes to it"
+else
+  fail "M-n on 1 of 1, 2, 3 and work, on 4, the last, on work, then on work with a session 0, left '$added', expected '$expected'"
 fi
 
 # M-w closes the current pane and goes to the next, or to the previous from
