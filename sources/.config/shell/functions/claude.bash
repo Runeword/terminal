@@ -528,7 +528,8 @@ __claude_sessions_save() {
 # state lives in the per-user runtime dir, as ga's does. A tmux session made
 # again can leave a gap in the session numbers, which __tmux_renumber_sessions
 # (tmux.sh) then closes, as when a session closes. The sessions of a stack
-# (tmux.conf, Stacked panes) come back in a stack, as they were.
+# (tmux.conf, Stacked panes) come back in a stack, as they were, with the
+# stack's other panes the backup saved, each a shell in its directory.
 __claude_sessions_restore() {
   if [ -z "$TMUX" ]; then
     echo "claude: restoring opens a tmux window for each session; run it in tmux" >&2
@@ -556,7 +557,10 @@ __claude_sessions_restore() {
       --bind 'ctrl-a:transform([ "${FZF_SELECT_COUNT:-0}" -eq "${FZF_MATCH_COUNT:-0}" ] && echo deselect-all || echo select-all)' \
       --preview "$sessions_bin restore show $sdq {n}" \
       --preview-window='right,60%,border-none,wrap' <"$sd/backups" >/dev/null
-    rows=$("$sessions_bin" restore picked "$sd")
+    # CLAUDE_SESSIONS_PANES asks for the stacks' other panes too, in rows of
+    # their own, which a __claude_sessions_restore from before them would take
+    # for sessions; a claude-sessions from before them writes none.
+    rows=$(CLAUDE_SESSIONS_PANES=1 "$sessions_bin" restore picked "$sd")
   fi
   rm -rf "$sd"
   [ -n "$rows" ] || return 0
@@ -569,11 +573,16 @@ __claude_sessions_restore() {
   # its network filter, plugins and tmux session ("-" for none), then its
   # title, then the stack its pane was in and "open" for the stack's open
   # pane ("-" for none; a claude-sessions that predates them writes neither).
-  # A stack's sessions come one after the other, in their order in it: the
-  # first opens a window, as a session out of a stack does, each one after it
-  # goes into a stack with those before, under the stack's open pane, as M-h
-  # opens a pane (stack.sh below), and the one that was open opens again once
-  # its stack is whole. Without stack.sh, each gets a window of its own.
+  # A stack's other panes, a shell M-h opened under a session, an editor, a
+  # claude the backup couldn't save, each have a row whose id is "-", with
+  # their directory ("-" when the backup has none) and tmux session, stack and
+  # "open" as a session's: each opens again as a shell. A stack's rows come
+  # one after the other, in their order in it: the first opens a window, as a
+  # session out of a stack does, each one after it goes into a stack with
+  # those before, under the stack's open pane, as M-h opens a pane (stack.sh
+  # below), and the one that was open opens again once its stack is whole.
+  # Without stack.sh, each session gets a window of its own, and the other
+  # panes none.
   while IFS=$'\t' read -r id instance dir conns net plugins tsession title stack open _; do
     [ -n "$stack_sh" ] && [ -n "$stack" ] || stack=-
     if [ "$stack" = - ] || [ "$stack" != "$was" ]; then
@@ -581,9 +590,13 @@ __claude_sessions_restore() {
       window='' marked=''
     fi
     was=$stack
-    pane=$(__claude_sessions_reopen "$id" "$instance" "$dir" "$conns" "$net" "$plugins" "$tsession" "$window" "$stack_sh") ||
-      continue
-    printf 'claude: resumed %s in %s\n' "$title" "$dir"
+    if [ "$id" != - ]; then
+      pane=$(__claude_sessions_reopen "$id" "$instance" "$dir" "$conns" "$net" "$plugins" "$tsession" "$window" "$stack_sh") ||
+        continue
+      printf 'claude: resumed %s in %s\n' "$title" "$dir"
+    elif [ "$stack" != - ]; then
+      pane=$(__claude_sessions_pane "$dir" "$tsession" "$window" "$stack_sh") || continue
+    fi
     [ "$stack" != - ] || continue
     [ -n "$window" ] || window=$(tmux display-message -p -t "$pane" '#{window_id}')
     [ "$open" != open ] || marked=$pane
@@ -604,21 +617,9 @@ __claude_stack_open() {
 # Resume session $1 of profile $2 as __claude started it: from its directory
 # $3, with the connections $4 and plugins $6 it had (comma-separated, set as
 # __claude_connect sets its picks) and the extra hosts $5 of its network
-# filter, in a new window of tmux session $7, which it makes again once it is
-# gone, as after a reboot, rather than put every session in the current one;
-# "-" stands for none, and the window goes into the current session, as it
-# does for stacks, where the folded panes of a stack wait (stack.sh): the bar
-# and the session keys leave that session out, and only a stack brings a pane
-# back from it, so a window made there would never show. Sessions are named by
-# number, so one of that name may be another session by then, which the window
-# joins. The session is made, and when tmux refuses that because one of that
-# name exists, the window goes into that one: checking first would go wrong
-# when another launch makes it in between. A session made again takes the
-# current window's size: tmux would make it 80x24, and -x - takes the size of
-# the pane this runs in. A window $8 and stack.sh $9 take the session into the
-# stack of that window's pane instead, under its open pane (stack.sh below),
-# or into one with that pane alone: the sessions of a stack after its first.
-# It prints the id of the session's pane. A subshell keeps the directory and
+# filter, in a pane __claude_sessions_pane opens: in a new window of tmux
+# session $7, or with a window $8 and stack.sh $9 in that window's stack. It
+# prints the id of the session's pane. A subshell keeps the directory and
 # variables to it.
 __claude_sessions_reopen() {
   (
@@ -632,22 +633,50 @@ __claude_sessions_reopen() {
     local __CLAUDE_PLUGINS=${6//,/ }
     [ "$6" = - ] && __CLAUDE_PLUGINS=
     __claude_init "$2" --resume "$1" || exit 1
-    # stack.sh opens the pane as the stack's open one, the window's active
-    # pane; when it opens none, the session gets a window, as out of a stack.
-    if [ -n "$8" ] && open=$(tmux display-message -p -t "$8" '#{pane_id}'); then
-      sh "$9" below "$open" "$3" "$__CLAUDE_PANE_CMD"
-      new=$(tmux display-message -p -t "$8" '#{pane_id}')
-      if [ -n "$new" ] && [ "$new" != "$open" ]; then
-        printf '%s\n' "$new"
-        exit 0
-      fi
-    fi
-    if [ "$7" = - ] || [ "$7" = stacks ]; then
-      tmux new-window -d -c "$3" -P -F '#{pane_id}' "$__CLAUDE_PANE_CMD"
-    else
-      size=$(tmux display-message -p '#{window_width} #{window_height}')
-      tmux new-session -d -s "$7" -x "${size% *}" -y "${size#* }" -c "$3" -P -F '#{pane_id}' "$__CLAUDE_PANE_CMD" 2>/dev/null ||
-        tmux new-window -d -t "=$7:" -c "$3" -P -F '#{pane_id}' "$__CLAUDE_PANE_CMD"
-    fi
+    __claude_sessions_pane "$3" "$7" "$8" "$9" "$__CLAUDE_PANE_CMD"
   )
+}
+
+# Open a pane for the restore in directory $1, running command $5, or the
+# shell without one, and print its id. With a window $3 and stack.sh $4, it
+# goes into the stack of that window's pane, under its open pane (stack.sh
+# below), or into one with that pane alone: the panes of a stack after its
+# first. stack.sh opens it as the stack's open one, the window's active pane;
+# when it opens none, the pane gets a window, as out of a stack: a new window
+# of tmux session $2, which it makes again once it is gone, as after a
+# reboot, rather than put every pane in the current one. "-" stands for none,
+# for $1 the session's directory, and for $2 the current session, which the
+# window goes into, as it does for stacks, where the folded panes of a stack
+# wait (stack.sh): the bar and the session keys leave that session out, and
+# only a stack brings a pane back from it, so a window made there would never
+# show. Sessions are named by number, so one of that name may be another
+# session by then, which the window joins. The session is made, and when tmux
+# refuses that because one of that name exists, the window goes into that
+# one: checking first would go wrong when another launch makes it in
+# between. A session made again takes the current window's size: tmux would
+# make it 80x24, and -x - takes the size of the pane this runs in. tmux
+# expands the directory as a format (-c), so any # in it is doubled, as M-h
+# doubles it (tmux.conf).
+__claude_sessions_pane() {
+  local dir=$1 tsession=$2 cmd=$5 open new size
+  [ "$dir" != - ] || dir=
+  dir=${dir//\#/##}
+  if [ -n "$3" ] && open=$(tmux display-message -p -t "$3" '#{pane_id}'); then
+    sh "$4" below "$open" "$dir" "$cmd"
+    new=$(tmux display-message -p -t "$3" '#{pane_id}')
+    if [ -n "$new" ] && [ "$new" != "$open" ]; then
+      printf '%s\n' "$new"
+      return 0
+    fi
+  fi
+  set -- -P -F '#{pane_id}'
+  [ -z "$dir" ] || set -- -c "$dir" "$@"
+  [ -z "$cmd" ] || set -- "$@" "$cmd"
+  if [ "$tsession" = - ] || [ "$tsession" = stacks ]; then
+    tmux new-window -d "$@"
+  else
+    size=$(tmux display-message -p '#{window_width} #{window_height}')
+    tmux new-session -d -s "$tsession" -x "${size% *}" -y "${size#* }" "$@" 2>/dev/null ||
+      tmux new-window -d -t "=$tsession:" "$@"
+  fi
 }
