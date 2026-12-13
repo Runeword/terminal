@@ -277,7 +277,7 @@ let
     postBuild = launcher (helpers (import ../../packages/tmux-session-name { inherit pkgs; }));
     passthru.keys = keys;
     passthru.tests.windows = topic "windows" {
-      description = "Each window key, typed into an attached client as Alacritty sends it, does what tmux.conf says: Ctrl+<n> goes to window <n> or back where the client came from, the next and previous window keys go round, the move keys carry the window one place or to window <n>, the client following it, Ctrl+Shift+<n> flashing it, M-t opens a window after the current one in the pane's directory, M-w and M-W close a pane, a window or a session and go to the next or previous one, the numbers closing up, the session moves go round and close the session a window leaves empty, the picker takes the client to each window its cursor goes to, a click on the bar goes to the nearer window, and a window shows the labeller's name for it in place of its program's, which it shows cut to 6 characters while it has none";
+      description = "Each window key, typed into an attached client as Alacritty sends it, does what tmux.conf says: Ctrl+<n> goes to window <n> or back where the client came from, the next and previous window keys go round, the move keys carry the window one place or to window <n>, the client following it, Ctrl+Shift+<n> flashing it, M-t opens a window after the current one in the pane's directory, M-n opens a session between the client's and the next one, the sessions after it moving one number up, or after the last from a session without a number, M-w and M-W close a pane, a window or a session and go to the next or previous one, the numbers closing up, the session moves go round and close the session a window leaves empty, the picker takes the client to each window its cursor goes to, a click on the bar goes to the nearer window, and a window shows the labeller's name for it in place of its program's, which it shows cut to 6 characters while it has none";
       replacements = {
         tmux = tested;
         plainTmux = pkgs.tmux;
@@ -295,7 +295,7 @@ let
       };
     };
     passthru.tests.sessions = topic "sessions" {
-      description = "The formats the session keys run on, expanded without a client in each session of a case: the next and previous session by number, round from the last to the first, a session without a number left out, how many sessions have a number, a new session's number and whether it is free, and the commands that close a session, carry a window to the end of another or under its own number there, and mark a session's last window for the session-closed hook";
+      description = "The formats the session keys run on, expanded without a client in each session of a case: the next and previous session by number, round from the last to the first, a session without a number left out, how many sessions have a number, the number after the last and whether it is free, the number M-n gives a new session, the one after the session's own, or after the last from a session without a number, and the commands that close a session, carry a window to the end of another or under its own number there, mark a session's last window for the session-closed hook, and open a session, the sessions from its number on moving one number up when one has it";
       replacements = {
         tmux = tested;
       };
