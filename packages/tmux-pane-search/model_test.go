@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"math"
 	"os"
+	"runtime"
 	"slices"
 	"testing"
 )
@@ -121,12 +122,20 @@ func TestEmbedderMatchesReference(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := loadReference(t).Similarities
+	// ONNX Runtime's int8 kernels differ by CPU: amd64 matches the reference
+	// within 2e-3 (Linux CI), while arm64 (macOS CI, Apple Silicon) came out
+	// up to 0.005 off (0.5559 for 0.5607), each query still nearest its own
+	// document, as the order check below asks.
+	tolerance := 2e-3
+	if runtime.GOARCH != "amd64" {
+		tolerance = 1e-2
+	}
 	for i := range queries {
 		if n := math.Sqrt(float64(dot(qv[i], qv[i]))); math.Abs(n-1) > 1e-3 {
 			t.Errorf("query %d has norm %.4f, want 1", i, n)
 		}
 		for j := range docs {
-			if got := float64(dot(qv[i], dv[j])); math.Abs(got-want[i][j]) > 2e-3 {
+			if got := float64(dot(qv[i], dv[j])); math.Abs(got-want[i][j]) > tolerance {
 				t.Errorf("similarity of query %d and document %d is %.4f, want %.4f", i, j, got, want[i][j])
 			}
 		}
