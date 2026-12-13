@@ -379,14 +379,19 @@ esac
 # sessions of a stack come back in a stack: the first in a window of its
 # session, each one after it into the stack, under its open pane, through
 # the stack.sh of the tmux server's tree, as M-h opens a pane, and the
-# one that was open opens again, as a click on its title opens it. A
-# stand-in claude-sessions, the claude flake's, which its binds and
-# preview name by store path, lists two backups into the directory
-# start is handed, and picked seven sessions for that directory: one
-# with gh, jira, extra hosts and figma-mcp in session work and a plain
-# one in session gone, both in rows from before the stacks, one in no
-# session, one in session stacks, and three of a stack in session 5, the
-# second one open; a stand-in fzf records what it reads and the binds
+# one that was open opens again, as a click on its title opens it. The
+# stack's other panes come back with it, each a shell in its directory,
+# any # in it doubled for tmux's -c, or in the session's without one; one
+# out of a stack opens nothing. A stand-in claude-sessions, the claude
+# flake's, which its binds and preview name by store path, lists two
+# backups into the directory start is handed, and picked, asked for the
+# stacks' other panes, eight sessions for that directory: one with gh,
+# jira, extra hosts and figma-mcp in session work and a plain one in
+# session gone, both in rows from before the stacks, one in no session,
+# one in session stacks, three of a stack in session 5, the second one
+# open, and one in a stack in session 6 between two shells, the first
+# open and in a directory holding a #, the second in none, then a shell
+# out of a stack; a stand-in fzf records what it reads and the binds
 # and preview it is handed, a stand-in tmux records what it is asked,
 # refuses to make session work again, knows a 120x40 window, numbers the
 # panes it opens, and names a tree whose stand-in stack.sh records what
@@ -394,7 +399,8 @@ esac
 # runs. The aliases load first, as in .zshrc, since they expand inside
 # the functions: cd there is __cd, which takes no --.
 mkdir -p "$HOME/restore/bin" "$HOME/restore/run" "$HOME/restore/tree/.config/tmux/scripts" \
-  "$HOME/proj" "$HOME/proj2" "$HOME/proj3" "$HOME/proj4" "$HOME/proj5" "$HOME/proj6" "$HOME/proj7"
+  "$HOME/proj" "$HOME/proj2" "$HOME/proj3" "$HOME/proj4" "$HOME/proj5" "$HOME/proj6" "$HOME/proj7" \
+  "$HOME/proj#8" "$HOME/proj9"
 {
   printf 'a\t1\t%s\tgh,jira\tx.example\tnix-lsp,figma-mcp\twork\tA\n' "$HOME/proj"
   printf 'b\t1\t%s\t-\t-\t-\tgone\tB\n' "$HOME/proj2"
@@ -403,8 +409,12 @@ mkdir -p "$HOME/restore/bin" "$HOME/restore/run" "$HOME/restore/tree/.config/tmu
   printf 'e\t1\t%s\t-\t-\t-\t5\tE\tnew/%%20\t-\n' "$HOME/proj5"
   printf 'f\t1\t%s\t-\t-\t-\t5\tF\tnew/%%20\topen\n' "$HOME/proj6"
   printf 'g\t1\t%s\t-\t-\t-\t5\tG\tnew/%%20\t-\n' "$HOME/proj7"
+  printf -- '-\t-\t%s\t-\t-\t-\t6\t-\tnew/%%30\topen\n' "$HOME/proj#8"
+  printf 'h\t1\t%s\t-\t-\t-\t6\tH\tnew/%%30\t-\n' "$HOME/proj9"
+  printf -- '-\t-\t-\t-\t-\t-\t6\t-\tnew/%%30\t-\n'
+  printf -- '-\t-\t%s\t-\t-\t-\t-\t-\t-\t-\n' "$HOME/proj"
 } >"$HOME/restore/rows"
-printf '#!/bin/sh\ncase $1-$2 in restore-start) [ -e "$HOME/restore/none" ] && exit 1; echo "$3" > "$HOME/restore/dir"; printf "new\\nold\\n" > "$3/backups" ;; restore-picked) [ "$3" = "$(cat "$HOME/restore/dir")" ] && cat "$HOME/restore/rows" ;; *) echo "$*" ;; esac\n' \
+printf '#!/bin/sh\ncase $1-$2 in restore-start) [ -e "$HOME/restore/none" ] && exit 1; echo "$3" > "$HOME/restore/dir"; printf "new\\nold\\n" > "$3/backups" ;; restore-picked) [ "$3" = "$(cat "$HOME/restore/dir")" ] && [ "$CLAUDE_SESSIONS_PANES" = 1 ] && cat "$HOME/restore/rows" ;; *) echo "$*" ;; esac\n' \
   >"$HOME/restore/bin/claude-sessions"
 chmod +x "$HOME/restore/bin/claude-sessions"
 printf '{ printf "%%s|" stack.sh "$@"; echo; } >>"$HOME/restore/calls"\nn=$(($(cat "$HOME/restore/n") + 1))\necho "$n" >"$HOME/restore/n"\necho "%%$n" >"$HOME/restore/active"\n' \
@@ -448,10 +458,10 @@ restore='. @zsh@/.config/shell/aliases.sh; . @zsh@/.config/shell/functions/cd.sh
 size="display-message|-p|#{window_width} #{window_height}|"
 pane="-P|-F|#{pane_id}|"
 case "$(CLAUDE_SANDBOX=0 XDG_RUNTIME_DIR=$HOME/restore/run STUB_PACKAGE=$HOME/restore PATH=$HOME/stub/bin:@jq@/bin:$PATH @zsh@/bin/zsh -f -c "$restore" | tr '\n' '#')" in
-  "backup#claude: resumed A in $HOME/proj#claude: resumed B in $HOME/proj2#claude: resumed C in $HOME/proj3#claude: resumed D in $HOME/proj4#claude: resumed E in $HOME/proj5#claude: resumed F in $HOME/proj6#claude: resumed G in $HOME/proj7#renumber#listed new#old#show-environment|-g|PERMEANCE_TREE|#$size#new-session|-d|-s|work|-x|120|-y|40|-c|$HOME/proj|$pane"*" $launch --resume a |#new-window|-d|-t|=work:|-c|$HOME/proj|${pane}CLAUDE_SANDBOX_ALLOW_GH=1 CLAUDE_SANDBOX_ALLOW_JIRA=1 CLAUDE_SANDBOX_NET_ALLOW=x.example CLAUDE_SANDBOX=0 CLAUDE_CONFIG_DIR=\$HOME/.claude-1 CLAUDE_PLUGINS=nix-lsp\\ figma-mcp "*" $launch --resume a |#$size#new-session|-d|-s|gone|-x|120|-y|40|-c|$HOME/proj2|${pane}CLAUDE_SANDBOX=0 CLAUDE_CONFIG_DIR=\$HOME/.claude-1 CLAUDE_PLUGINS='' "*" $launch --resume b |#new-window|-d|-c|$HOME/proj3|${pane}CLAUDE_SANDBOX=0 CLAUDE_CONFIG_DIR=\$HOME/.claude-1 CLAUDE_PLUGINS='' "*" $launch --resume c |#new-window|-d|-c|$HOME/proj4|${pane}CLAUDE_SANDBOX=0 CLAUDE_CONFIG_DIR=\$HOME/.claude-1 CLAUDE_PLUGINS='' "*" $launch --resume d |#$size#new-session|-d|-s|5|-x|120|-y|40|-c|$HOME/proj5|$pane"*" $launch --resume e |#display-message|-p|-t|%5|#{window_id}|#display-message|-p|-t|@5|#{pane_id}|#stack.sh|below|%5|$HOME/proj6|CLAUDE_SANDBOX=0 CLAUDE_CONFIG_DIR=\$HOME/.claude-1 CLAUDE_PLUGINS='' "*" $launch --resume f |#display-message|-p|-t|@5|#{pane_id}|#display-message|-p|-t|@5|#{pane_id}|#stack.sh|below|%6|$HOME/proj7|"*" $launch --resume g |#display-message|-p|-t|@5|#{pane_id}|#display-message|-p|-t|@5|#{pane_id}|#set-option|-w|-t|@5|@stack_to|%6|;|run-shell|-t|@5|-C|#{E:@stack_go}|#")
-    ok "the session backup's restore picks in one fzf run by claude-sessions restore on a state dir it removes, and resumes each picked session with its connections and plugins, in its directory and tmux session, which it makes again once it is gone, one folded away in a stack in the current session, a stack's sessions in a stack again through the tmux server's stack.sh, the one that was open opened, and opens no picker with no backup"
+  "backup#claude: resumed A in $HOME/proj#claude: resumed B in $HOME/proj2#claude: resumed C in $HOME/proj3#claude: resumed D in $HOME/proj4#claude: resumed E in $HOME/proj5#claude: resumed F in $HOME/proj6#claude: resumed G in $HOME/proj7#claude: resumed H in $HOME/proj9#renumber#listed new#old#show-environment|-g|PERMEANCE_TREE|#$size#new-session|-d|-s|work|-x|120|-y|40|-c|$HOME/proj|$pane"*" $launch --resume a |#new-window|-d|-t|=work:|-c|$HOME/proj|${pane}CLAUDE_SANDBOX_ALLOW_GH=1 CLAUDE_SANDBOX_ALLOW_JIRA=1 CLAUDE_SANDBOX_NET_ALLOW=x.example CLAUDE_SANDBOX=0 CLAUDE_CONFIG_DIR=\$HOME/.claude-1 CLAUDE_PLUGINS=nix-lsp\\ figma-mcp "*" $launch --resume a |#$size#new-session|-d|-s|gone|-x|120|-y|40|-c|$HOME/proj2|${pane}CLAUDE_SANDBOX=0 CLAUDE_CONFIG_DIR=\$HOME/.claude-1 CLAUDE_PLUGINS='' "*" $launch --resume b |#new-window|-d|-c|$HOME/proj3|${pane}CLAUDE_SANDBOX=0 CLAUDE_CONFIG_DIR=\$HOME/.claude-1 CLAUDE_PLUGINS='' "*" $launch --resume c |#new-window|-d|-c|$HOME/proj4|${pane}CLAUDE_SANDBOX=0 CLAUDE_CONFIG_DIR=\$HOME/.claude-1 CLAUDE_PLUGINS='' "*" $launch --resume d |#$size#new-session|-d|-s|5|-x|120|-y|40|-c|$HOME/proj5|$pane"*" $launch --resume e |#display-message|-p|-t|%5|#{window_id}|#display-message|-p|-t|@5|#{pane_id}|#stack.sh|below|%5|$HOME/proj6|CLAUDE_SANDBOX=0 CLAUDE_CONFIG_DIR=\$HOME/.claude-1 CLAUDE_PLUGINS='' "*" $launch --resume f |#display-message|-p|-t|@5|#{pane_id}|#display-message|-p|-t|@5|#{pane_id}|#stack.sh|below|%6|$HOME/proj7|"*" $launch --resume g |#display-message|-p|-t|@5|#{pane_id}|#display-message|-p|-t|@5|#{pane_id}|#set-option|-w|-t|@5|@stack_to|%6|;|run-shell|-t|@5|-C|#{E:@stack_go}|#$size#new-session|-d|-s|6|-x|120|-y|40|-c|$HOME/proj##8|$pane#display-message|-p|-t|%8|#{window_id}|#display-message|-p|-t|@8|#{pane_id}|#stack.sh|below|%8|$HOME/proj9|"*" $launch --resume h |#display-message|-p|-t|@8|#{pane_id}|#display-message|-p|-t|@8|#{pane_id}|#stack.sh|below|%9|||#display-message|-p|-t|@8|#{pane_id}|#display-message|-p|-t|@8|#{pane_id}|#set-option|-w|-t|@8|@stack_to|%8|;|run-shell|-t|@8|-C|#{E:@stack_go}|#")
+    ok "the session backup's restore picks in one fzf run by claude-sessions restore on a state dir it removes, and resumes each picked session with its connections and plugins, in its directory and tmux session, which it makes again once it is gone, one folded away in a stack in the current session, a stack's sessions in a stack again through the tmux server's stack.sh, with the stack's other panes as shells in their directories, the one that was open opened, and opens no picker with no backup"
     ;;
-  *) fail "the session backup's restore does not pick in one fzf run by claude-sessions restore, or does not resume the sessions picked as they were started, a stack's in a stack" ;;
+  *) fail "the session backup's restore does not pick in one fzf run by claude-sessions restore, or does not resume the sessions picked as they were started, a stack's in a stack with its other panes" ;;
 esac
 
 # ca asks Claude a quick question and prints the answer in this pane:
