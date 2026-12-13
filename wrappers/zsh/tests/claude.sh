@@ -90,6 +90,21 @@ case "$(CLAUDE_FLAKE=/src/claude PATH=$HOME/stub/bin:$PATH @zsh@/bin/zsh -f -c "
   "CLAUDE_CONFIG_DIR=\$HOME/.claude-2 $HOME/stub/bin/nix run /src/claude -- --resume a\\ b ") ok "CLAUDE_FLAKE names the flake a launch runs" ;;
   *) fail "a launch does not run the flake CLAUDE_FLAKE names" ;;
 esac
+# With a checkout in ~/claude, a launch runs its main branch, by a git+file
+# URL whose ? the command quotes, and CLAUDE_FLAKE still wins over it. They
+# have a home of their own, so that the other tests keep GitHub's flake.
+checkout_home=$HOME/checkout stub_path=$HOME/stub/bin:$PATH
+mkdir -p "$checkout_home/claude/.git"
+checkout=$(HOME=$checkout_home PATH=$stub_path @zsh@/bin/zsh -f -c "$plain")
+if [ "$checkout" = "CLAUDE_CONFIG_DIR=\$HOME/.claude-2 $HOME/stub/bin/nix run git+file://$checkout_home/claude\\?ref=main -- --resume a\\ b " ]; then
+  ok "with a checkout in ~/claude, a launch runs its main branch"
+else
+  fail "with a checkout in ~/claude, a launch hands nix run: $checkout"
+fi
+case "$(HOME=$checkout_home CLAUDE_FLAKE=/src/claude PATH=$stub_path @zsh@/bin/zsh -f -c "$plain")" in
+  "CLAUDE_CONFIG_DIR=\$HOME/.claude-2 $HOME/stub/bin/nix run /src/claude -- --resume a\\ b ") ok "CLAUDE_FLAKE wins over a checkout in ~/claude" ;;
+  *) fail "with a checkout in ~/claude, a launch does not run the flake CLAUDE_FLAKE names" ;;
+esac
 missing='. @zsh@/.config/shell/functions/claude.bash
   __claude_run() { echo ran; }
   __claude'
