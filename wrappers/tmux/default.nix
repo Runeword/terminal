@@ -328,7 +328,7 @@ let
     });
     passthru.tests.smoke = permeance.tests.mkSmoke {
       name = "tmux";
-      description = "Verify tmux config loads without errors, uses the zsh wrapper, enables resurrect pane-content capture, turns passthrough off, copies through copy-dedent.sh, one paste buffer per copy without the indentation its lines share on screen, opens the link under the copy-mode cursor on Ctrl+Enter, searches the text of every pane, scrollback and folded panes included, on Alt+/ and goes to the line picked, in copy mode, centred and marked, opens the pane below on Alt+H, in three tmux calls, into a stack unless its column holds panes side by side, from a zoomed pane too, in one step that shows the new pane only where it stays, with its session's environment, in the directory of the pane it is pressed in, goes to the next and previous pane on Ctrl+Tab and Ctrl+Shift+Tab, through a stack's panes in tmux alone, waiting on no lock, as a click on a header's title and M-w/M-W in a stack do, and resizes no pane as it switches, nor takes a working Claude's mark off the bar for a redraw as it folds the Claude away, stacks a column's panes on Alt+Shift+Z, in two tmux calls, the focused one open under a list of the stack's titles, its own on the middle line, the last with two, the previous pane's right above it and the next pane's right under it, so that Ctrl+Tab goes down the list as down a column, each a plain line led by its pane's number in the stack, which a click opens, the border under the list in the focus colour and no empty row at the window's bottom, the folded panes waiting in a session of their own that the session keys leave out, the list drawn again, once, for every change to its stack and for none to another's, those that come while it draws included, each draw one tmux call, a header leaving no wait behind as it ends, and unstacks them again, in two calls too, a header that goes after its stack was taken apart leaving the window's panes as they are, the steps that change a stack taking turns on a lock that one which dies leaves to the others at once, the steps and headers running in Go (tmux-stack) wherever the server's PATH has it, takes none of zsh's default keys but those it means to, reorders windows by dragging their status-bar name, renders sessions sorted-by-number so they can be dragged to reorder too, picks the nearer name when a click on the bar falls between two, keeps M-t's window after the current one in a full session by pushing the session's last window into a new session next to it, moves a window to another session without leaving a gap in the window numbers of the one it left, moves the current pane to window <n> on Ctrl+Alt+<n> as Alacritty sends it, beside that window's active pane, the client following it, a stack's open pane leaving its stack, and with no window <n> to a new window after the last, closes the session numbers up to 1..N even from a session 0, gives each session a color of its own, which a thin line under the window list is drawn in, dimmed but under the current window and the spaces at its ends, shows the current session's AI label three spaces after the session numbers, the window list staying centred as if alone, goes to the next and previous session by number and lands a client whose session closes on the one before it by number, shows each window's AI name of one to three words in place of its program, the names and the session's label made on session and window switches, the label also set with M-N, marks the windows and sessions whose Claude is working, each mark breathing in its session's color, the current window's and your session's too, draws popups on the terminal's background, tells tmux that Alacritty and kitty take synchronized updates, and brings the programs its config starts on its own PATH, from a PATH that has none of them";
+      description = "Verify tmux config loads without errors, uses the zsh wrapper, enables resurrect pane-content capture, turns passthrough off, copies through copy-dedent.sh, one paste buffer per copy without the indentation its lines share on screen, opens the link under the copy-mode cursor on Ctrl+Enter, searches the text of every pane, scrollback and folded panes included, on Alt+/ and goes to the line picked, in copy mode, centred and marked, opens the pane below on Alt+H, in three tmux calls, into a stack unless its column holds panes side by side, from a zoomed pane too, in one step that shows the new pane only where it stays, with its session's environment, in the directory of the pane it is pressed in, goes to the next and previous pane on Ctrl+Tab and Ctrl+Shift+Tab, through a stack's panes in tmux alone, waiting on no lock, as a click on a header's title and M-w/M-W in a stack do, and resizes no pane as it switches, nor takes a working Claude's mark off the bar for a redraw as it folds the Claude away, stacks a column's panes on Alt+Shift+Z, in two tmux calls, the focused one open under a list of the stack's titles, its own on the middle line, the last with two, the previous pane's right above it and the next pane's right under it, so that Ctrl+Tab goes down the list as down a column, each a plain line led by its pane's number in the stack, which a click opens, the border under the list in the focus colour and no empty row at the window's bottom, the folded panes waiting in a session of their own that the session keys leave out, the list drawn again, once, for every change to its stack and for none to another's, those that come while it draws included, each draw one tmux call, a header leaving no wait behind as it ends, and unstacks them again, in two calls too, a header that goes after its stack was taken apart leaving the window's panes as they are, the steps that change a stack taking turns on a lock that one which dies leaves to the others at once, the steps and headers running in Go (tmux-stack) wherever the server's PATH has it, takes none of zsh's default keys but those it means to, reorders windows by dragging their status-bar name, renders sessions sorted-by-number so they can be dragged to reorder too, picks the nearer name when a click on the bar falls between two, keeps M-t's window after the current one in a full session by pushing the session's last window into a new session next to it, moves a window to another session without leaving a gap in the window numbers of the one it left, moves the current pane to window <n> on Ctrl+Alt+<n> as Alacritty sends it, beside that window's active pane, the client following it, a stack's open pane leaving its stack, and with no window <n> to a new window after the last, closes the session numbers up to 1..N even from a session 0, gives each session a color of its own, which a thin line under the window list is drawn in, dimmed but under the current window and the spaces at its ends, shows the current session's AI label three spaces after the session numbers, the window list staying centred as if alone, goes to the next and previous session by number and lands a client whose session closes on the one before it by number, shows each window's AI name of one to three words in place of its program, the names and the session's label made on session and window switches, the label also set with M-N, marks the windows and sessions whose Claude is working, each mark breathing in its session's color, the current window's and your session's too, puts a pane's title back when a Kitty graphics query takes its place, keeping titles where setting them redraws no client and dropping those of the panes that are gone as a new one comes, draws popups on the terminal's background, tells tmux that Alacritty and kitty take synchronized updates, and brings the programs its config starts on its own PATH, from a PATH that has none of them";
       script = ''
         # Each $(…) below runs its tmux server in a socket directory of its
         # own (fresh): kill-server returns before the server has exited, and a
@@ -2601,6 +2601,75 @@ let
           ok "a Kitty graphics query, which tmux takes for a title, leaves the pane's title as it was, or tmux's own; a title after it, or one starting with a G, stays"
         else
           fail "the titles of a pane that set Docs then sent a Kitty graphics query at once, of one that sent the query alone (1 for the host name), of one that sent it then set Notes, of one that set Docs then sent it a second on, then of the first once titled 'Git status', are '$kitty', expected 'Docs;1;Notes;Docs;Git status;'"
+        fi
+
+        # The titles that the query is put back to are kept in tmux's
+        # environment, where setting them redraws no client: kept in an
+        # option, each title redrew every attached client in full. A pane of
+        # session 1 that sets ten titles, then sends a query that puts the
+        # last back, sends nothing to a client on session 2, from once that
+        # client has drawn: what tmux sent it stays put for 0.3 s.
+        quiet=$(
+          PATH=${tested}/bin:$PATH
+          fresh
+          q="printf '\033_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\033\\\\'"
+          tmux start-server \; set -g default-shell "$(command -v sh)" \; new-session -d -s 1 -n base 'sleep 60' \; \
+            new-session -d -s 2 'sleep 60' \; set-hook -g client-attached 'wait-for -S attached'
+          tmux new-window -d -t =1: -n t "tmux wait-for go; for i in 1 2 3 4 5 6 7 8 9 10; do printf '\033]2;Title %s\033\\\\' \$i; sleep 0.05; done; $q; echo done; sleep 60"
+          ${pkgs.tmux}/bin/tmux -L outer -f /dev/null new-session -d -x 50 -y 10 'env -u TMUX tmux attach -t =2'
+          timeout 10 tmux wait-for attached
+          sent=
+          for _ in $(seq 30); do
+            now=$(tmux list-clients -F '#{client_written}')
+            [ "$now" = "$sent" ] && break
+            sent=$now
+            sleep 0.3
+          done
+          tmux wait-for -S go
+          for _ in $(seq 50); do
+            tmux capture-pane -p -t =1:t | grep -q done && break
+            sleep 0.1
+          done
+          tmux display -p -t =1:t '#{pane_title}'
+          echo $(($(tmux list-clients -F '#{client_written}') - sent))
+          ${pkgs.tmux}/bin/tmux -L outer kill-server
+          tmux kill-server
+        ) || true
+        quiet=$(printf '%s\n' "$quiet" | tr '\n' ';')
+        if [ "$quiet" = "Title 10;0;" ]; then
+          ok "a pane's titles, and a Kitty graphics query put back, send nothing to a client on another session: tmux keeps them where setting them redraws no client"
+        else
+          fail "a pane of session 1 that set ten titles then sent a Kitty graphics query has the title, then sent a client on session 2 the bytes, '$quiet', expected 'Title 10;0;'"
+        fi
+
+        # A pane that goes leaves its line in TITLE_WAS when tmux runs no
+        # hook for it, as for one that kill-pane takes: the next pane made
+        # drops it, and keeps those of the panes there are. -u: to a client
+        # without UTF-8, as the build's is, tmux prints each newline as _.
+        swept=$(
+          PATH=${tested}/bin:$PATH
+          fresh
+          tmux start-server \; set -g default-shell "$(command -v sh)" \; new-session -d -s 1 -n base 'sleep 60'
+          tmux new-window -d -t =1: -n a "printf '\033]2;Kept\033\\\\'; echo done; sleep 60" \; \
+            split-window -d -t =1:a "printf '\033]2;Gone\033\\\\'; echo done; sleep 60"
+          for p in 1 2; do
+            for _ in $(seq 50); do
+              tmux capture-pane -p -t "=1:a.$p" | grep -q done && break
+              sleep 0.1
+            done
+          done
+          lines() { tmux -u show-environment -gh TITLE_WAS | sed -n 's/^%[0-9]* //p' | sort | paste -sd, -; }
+          tmux kill-pane -t =1:a.2
+          lines
+          tmux new-window -d -t =1: 'sleep 60'
+          lines
+          tmux kill-server
+        ) || true
+        swept=$(printf '%s\n' "$swept" | tr '\n' ';')
+        if [ "$swept" = "Gone,Kept;Kept;" ]; then
+          ok "the title kept for a pane that kill-pane takes, which runs no hook, goes once a new pane comes; a pane still there keeps its own"
+        else
+          fail "the titles kept for a pane titled Kept and one titled Gone, once kill-pane took the second, then once a new pane came, are '$swept', expected 'Gone,Kept;Kept;'"
         fi
 
         # A window whose Claude is working, its title "◐ <topic>" or
