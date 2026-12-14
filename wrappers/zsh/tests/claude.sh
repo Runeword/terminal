@@ -479,6 +479,83 @@ case "$(CLAUDE_SANDBOX=0 XDG_RUNTIME_DIR=$HOME/restore/run STUB_PACKAGE=$HOME/re
   *) fail "the session backup's restore does not pick in one fzf run by claude-sessions restore, or does not resume the sessions picked as they were started, a stack's in a stack with its other panes" ;;
 esac
 
+# The whole-backup restore (leader csa) lists the backups as csr does, in an
+# fzf that marks nothing, previewed by claude-sessions restore show against a
+# state directory of its own in the runtime dir, which it removes once done,
+# and Enter prints the index of the backup under the cursor ({n}). It then
+# opens every pane claude-sessions restore all writes for that backup, claude
+# or not: a session resumed as csr resumes it, and a shell in its directory
+# for each other pane, in a window of its own of its tmux session, which it
+# makes again once it is gone, when out of a stack (where csr opens nothing),
+# and in its stack when in one, the stack's open pane opened again. Leaving
+# the picker opens nothing, and with no backup it opens no picker. A
+# stand-in claude-sessions lists two backups and writes, for the second, a
+# session in tmux session 7, a shell out of a stack in session 7, then a
+# stack in session 8 of a shell, the open one, and a session; a stand-in fzf
+# records what it reads and is handed, then picks the second backup as Enter
+# does, or leaves; a stand-in tmux, as csr's, refuses to make a session it
+# made before.
+mkdir -p "$HOME/whole/bin" "$HOME/whole/run" "$HOME/whole/tree/.config/tmux/scripts" "$HOME/w1" "$HOME/w2" "$HOME/w3"
+{
+  printf 'a\t1\t%s\t-\t-\t-\t7\tA\t-\t-\n' "$HOME/w1"
+  printf -- '-\t-\t%s\t-\t-\t-\t7\t-\t-\t-\n' "$HOME/w2"
+  printf -- '-\t-\t%s\t-\t-\t-\t8\t-\tnew/%%40\topen\n' "$HOME/w3"
+  printf 'b\t1\t%s\t-\t-\t-\t8\tB\tnew/%%40\t-\n' "$HOME/w1"
+} >"$HOME/whole/rows"
+printf '#!/bin/sh\ncase $1-$2 in restore-start) [ -e "$HOME/whole/none" ] && exit 1; echo "$3" > "$HOME/whole/dir"; printf "new\\nold\\n" > "$3/backups" ;; restore-all) [ "$3" = "$(cat "$HOME/whole/dir")" ] && [ "$4" = 1 ] && cat "$HOME/whole/rows" ;; *) echo "$*" ;; esac\n' \
+  >"$HOME/whole/bin/claude-sessions"
+chmod +x "$HOME/whole/bin/claude-sessions"
+printf '{ printf "%%s|" stack.sh "$@"; echo; } >>"$HOME/whole/calls"\nn=$(($(cat "$HOME/whole/n") + 1))\necho "$n" >"$HOME/whole/n"\necho "%%$n" >"$HOME/whole/active"\n' \
+  >"$HOME/whole/tree/.config/tmux/scripts/stack.sh"
+echo 0 >"$HOME/whole/n"
+whole='. @zsh@/.config/shell/aliases.sh; . @zsh@/.config/shell/functions/cd.sh
+  . @zsh@/.config/shell/functions/git.bash; . @zsh@/.config/shell/functions/claude.bash
+  fzf() { cat > "$HOME/whole/listed"; printf "%s\n" "$@" > "$HOME/whole/fzf"; [ -e "$HOME/whole/leave" ] && return 130; echo 1; }
+  opened() { n=$(($(<"$HOME/whole/n") + 1)); echo $n >"$HOME/whole/n"; echo "%$n" >"$HOME/whole/active"; echo "%$n"; }
+  tmux() {
+    { printf "%s|" "$@"; echo; } >>"$HOME/whole/calls"
+    case $1 in
+      show-environment) echo "PERMEANCE_TREE=$HOME/whole/tree" ;;
+      display-message)
+        case ${argv[-1]} in
+          "#{window_width} #{window_height}") echo "120 40" ;;
+          "#{window_id}") echo "@${argv[-2]#%}" ;;
+          "#{pane_id}") cat "$HOME/whole/active" ;;
+        esac ;;
+      new-session) [[ -e $HOME/whole/made-$4 ]] && return 1; : >"$HOME/whole/made-$4"; opened ;;
+      new-window) opened ;;
+    esac
+  }
+  __tmux_renumber_sessions() { echo renumber; }
+  TMUX=x __claude_sessions_restore_all
+  sd=$(<"$HOME/whole/dir") f=$(<"$HOME/whole/fzf")
+  [[ $sd == "$HOME/whole/run/claude-restore."* && ! -e $sd ]] || echo "state dir $sd"
+  [[ $f == *"enter:become(echo {n})"* ]] || echo "no enter bind"
+  [[ $f == *"$HOME/whole/bin/claude-sessions restore show "?"$sd"?" {n}"* ]] || echo "no preview"
+  [[ $f == *--multi* ]] && echo "a picker that marks"
+  echo "listed $(<"$HOME/whole/listed")"
+  mv "$HOME/whole/calls" "$HOME/whole/opened"
+  touch "$HOME/whole/leave"
+  TMUX=x __claude_sessions_restore_all
+  touch "$HOME/whole/none"; rm "$HOME/whole/fzf"
+  TMUX=x __claude_sessions_restore_all 2>/dev/null
+  [ -e "$HOME/whole/fzf" ] && echo "a picker with no backup"
+  [ -e "$HOME/whole/calls" ] && echo "panes opened once the picker was left"
+  for d in $HOME/whole/run/claude-restore.*(N); do echo "left $d"; done
+  cat "$HOME/whole/opened"'
+case "$(CLAUDE_SANDBOX=0 XDG_RUNTIME_DIR=$HOME/whole/run STUB_PACKAGE=$HOME/whole PATH=$HOME/stub/bin:@jq@/bin:$PATH @zsh@/bin/zsh -f -c "$whole" | tr '\n' '#')" in
+  "claude: resumed A in $HOME/w1#claude: resumed B in $HOME/w1#renumber#listed new#old#show-environment|-g|PERMEANCE_TREE|#$size#new-session|-d|-s|7|-x|120|-y|40|-c|$HOME/w1|$pane"*" $launch --resume a |#$size#new-session|-d|-s|7|-x|120|-y|40|-c|$HOME/w2|$pane#new-window|-d|-t|=7:|-c|$HOME/w2|$pane#$size#new-session|-d|-s|8|-x|120|-y|40|-c|$HOME/w3|$pane#display-message|-p|-t|%3|#{window_id}|#display-message|-p|-t|@3|#{pane_id}|#stack.sh|below|%3|$HOME/w1|"*" $launch --resume b |#display-message|-p|-t|@3|#{pane_id}|#display-message|-p|-t|@3|#{pane_id}|#set-option|-w|-t|@3|@stack_to|%3|;|run-shell|-t|@3|-C|#{E:@stack_go}|#")
+    ok "the whole-backup restore picks a backup in an fzf that marks nothing, run on a state dir it removes, and opens every pane claude-sessions restore all writes for it: its sessions resumed as csr resumes them, and a shell in its directory for each other pane, in a window of its own of its tmux session out of a stack and in its stack in one, the open one opened; leaving the picker opens nothing, and it opens no picker with no backup"
+    ;;
+  *) fail "the whole-backup restore does not open every pane of the backup picked, claude or not, as it was, or opens some once the picker is left" ;;
+esac
+if @leaderAliases@/bin/leader-aliases @zsh@/.config/leader-aliases/leader.conf |
+  awk -F "$sep" '$1 ~ /^csa +$/ && $5 == "__claude_sessions_restore_all" && $6 == "run" { found = 1 } END { exit !found }'; then
+  ok "the bundled leader.conf runs __claude_sessions_restore_all with csa"
+else
+  fail "the bundled leader.conf does not run __claude_sessions_restore_all with csa"
+fi
+
 # ca asks Claude a quick question and prints the answer in this pane:
 # the question, read with vared, reaches claude on stdin as typed,
 # never run or taken for an option, and claude runs as Alt+H's does,
