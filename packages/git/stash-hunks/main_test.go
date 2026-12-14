@@ -137,6 +137,40 @@ func TestStashWholeFiles(t *testing.T) {
 	}
 }
 
+// TestStashUntrackedPopsBackUntracked stashes a whole untracked file beside a
+// tracked file's change, then pops them: the change must come back unstaged and
+// the file untracked. In the stash's worktree tree with the tracked changes,
+// rather than in its untracked tree, pop staged it as a new file.
+func TestStashUntrackedPopsBackUntracked(t *testing.T) {
+	setupRepo(t)
+	write(t, "f.txt", "a\nb\nc\nd\ne\nf\nG\n")
+	if err := os.Mkdir("sub", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write(t, "sub/new.txt", "brand new\n")
+
+	if err := run(nil, []string{"f.txt", "sub/new.txt"}, "untracked"); err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if _, err := os.Stat("sub/new.txt"); !os.IsNotExist(err) {
+		t.Fatalf("sub/new.txt should have been removed from the worktree (err=%v)", err)
+	}
+	mustGit(t, "stash", "pop", "-q")
+
+	if got := read(t, "sub/new.txt"); got != "brand new\n" {
+		t.Errorf("sub/new.txt after pop = %q, want its stashed content", got)
+	}
+	if got := mustGit(t, "ls-files", "--others", "--exclude-standard"); got != "sub/new.txt" {
+		t.Errorf("untracked after pop = %q, want sub/new.txt", got)
+	}
+	if got := mustGit(t, "diff", "--cached", "--name-status"); got != "" {
+		t.Errorf("staged after pop:\n%s\nwant nothing", got)
+	}
+	if got := mustGit(t, "diff", "--name-only"); got != "f.txt" {
+		t.Errorf("unstaged after pop = %q, want f.txt", got)
+	}
+}
+
 // TestStashWholeFileIsLiteral stashes the untracked f[1].txt, whose name is
 // also a glob that matches the tracked, modified f1.txt: f1.txt must stay put.
 func TestStashWholeFileIsLiteral(t *testing.T) {
@@ -158,7 +192,7 @@ func TestStashWholeFileIsLiteral(t *testing.T) {
 	if _, err := os.Stat("f[1].txt"); !os.IsNotExist(err) {
 		t.Errorf("f[1].txt should have been removed from the worktree (err=%v)", err)
 	}
-	if show := mustGit(t, "stash", "show", "-p", "stash@{0}"); !strings.Contains(show, "+bracket") || strings.Contains(show, "ONE") {
+	if show := mustGit(t, "stash", "show", "-p", "--include-untracked", "stash@{0}"); !strings.Contains(show, "+bracket") || strings.Contains(show, "ONE") {
 		t.Errorf("stash should hold f[1].txt alone:\n%s", show)
 	}
 }
