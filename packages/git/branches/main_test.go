@@ -4,7 +4,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -425,4 +427,111 @@ func TestStashApplyCmd(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestRevisionsAreNotPaths runs git-branches' git commands on the branch docs
+// from the root of a repo where docs is a directory too: git refuses a name
+// that is both a revision and a path in the cwd as ambiguous, unless -- ends
+// the revisions.
+func TestRevisionsAreNotPaths(t *testing.T) {
+	repo := docsRepo(t)
+
+	t.Run("gcp's commits", func(t *testing.T) {
+		got, err := branchCommits("docs")
+		if err != nil || len(got) != 1 || !strings.HasSuffix(got[0], " add the guide") {
+			t.Errorf("got %q, %v; want the guide's commit alone", got, err)
+		}
+	})
+	t.Run("gdb's files", func(t *testing.T) {
+		if got, err := diffFiles("docs", "main"); err != nil || !slices.Equal(got, []string{"docs/guide.md"}) {
+			t.Errorf("got %q, %v; want docs/guide.md", got, err)
+		}
+	})
+
+	previews := []struct{ name, preview, row, want string }{
+		{"gcp's and gdb's branches", logPreview, "docs", "add the guide"},
+		{"gws", worktreeSwitchPreview, "r\tabc1234\t[docs]\t" + repo + "\tdocs", "add the guide"},
+		{"gbs", previewOf(t, switchArgs("main", "cat")), "  docs\tdocs\t\t", "how to begin"},
+	}
+	for _, tt := range previews {
+		t.Run(tt.name+" preview", func(t *testing.T) {
+			cmd := fzfExpand(tt.preview, tt.row)
+			out, err := exec.Command("sh", "-c", cmd).CombinedOutput()
+			if err != nil || !strings.Contains(string(out), tt.want) {
+				t.Errorf("%s: %v\n%s\nwant %q in it", cmd, err, out, tt.want)
+			}
+		})
+	}
+}
+
+// docsRepo makes a repo whose main holds docs/index.md and whose branch docs
+// adds docs/guide.md, and makes its root the cwd.
+func docsRepo(t *testing.T) string {
+	t.Helper()
+	repo := t.TempDir()
+	t.Setenv("HOME", repo)
+	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+	t.Setenv("GIT_CONFIG_SYSTEM", "/dev/null")
+	for _, v := range []string{"GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"} {
+		t.Setenv(v, "t")
+	}
+	t.Chdir(repo)
+	git := func(args ...string) {
+		t.Helper()
+		if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
+			t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
+		}
+	}
+	write := func(name, content string) {
+		t.Helper()
+		if err := os.WriteFile(name, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git("init", "-q", "-b", "main")
+	if err := os.Mkdir("docs", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write("docs/index.md", "contents\n")
+	git("add", "docs")
+	git("commit", "-qm", "add the index")
+	git("switch", "-qc", "docs")
+	write("docs/guide.md", "how to begin\n")
+	git("add", "docs")
+	git("commit", "-qm", "add the guide")
+	git("switch", "-q", "main")
+	return repo
+}
+
+// previewOf returns the command of args' --preview.
+func previewOf(t *testing.T, args []string) string {
+	t.Helper()
+	for _, a := range args {
+		if p, ok := strings.CutPrefix(a, "--preview="); ok {
+			return p
+		}
+	}
+	t.Fatalf("no --preview in %q", args)
+	return ""
+}
+
+// placeholder is one of fzf's placeholders: {}, {N} or {N..}.
+var placeholder = regexp.MustCompile(`\{(\d*)(\.\.)?\}`)
+
+// fzfExpand puts row in place of preview's placeholders, as fzf does with
+// --delimiter=\t: {} is the row, {N} its Nth field and {N..} its fields from
+// the Nth on, each trimmed and single-quoted.
+func fzfExpand(preview, row string) string {
+	fields := strings.Split(row, "\t")
+	return placeholder.ReplaceAllStringFunc(preview, func(p string) string {
+		m := placeholder.FindStringSubmatch(p)
+		s := row
+		if n, err := strconv.Atoi(m[1]); err == nil {
+			s = fields[n-1]
+			if m[2] != "" {
+				s = strings.Join(fields[n-1:], "\t")
+			}
+		}
+		return shellQuote(strings.TrimSpace(s))
+	})
 }
