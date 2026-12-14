@@ -545,18 +545,16 @@ __claude_sessions_save() {
 # sessions are. Enter in the sessions list resumes what is marked, and Esc in
 # the backups list cancels. A whole backup leaves out, saying why, a session
 # still open and one whose conversation or directory is gone. The picker's
-# state lives in the per-user runtime dir, as ga's does. A tmux session made
-# again can leave a gap in the session numbers, which __tmux_renumber_sessions
-# (tmux.sh) then closes, as when a session closes. The sessions of a stack
-# (tmux.conf, Stacked panes) come back in a stack, as they were, with the
-# stack's other panes the backup saved, each a shell in its directory.
+# state lives in the per-user runtime dir, as ga's does. __claude_sessions_open
+# opens what was picked: the sessions of a stack (tmux.conf, Stacked panes)
+# come back in a stack, as they were, with the stack's other panes the backup
+# saved, each a shell in its directory.
 __claude_sessions_restore() {
   if [ -z "$TMUX" ]; then
     echo "claude: restoring opens a tmux window for each session; run it in tmux" >&2
     return 0
   fi
-  local sd sdq step rows id instance dir conns net plugins tsession title stack open _ sessions_bin
-  local stack_sh pane window='' was='' marked=''
+  local sd sdq step rows='' sessions_bin
   sessions_bin=$(__claude_flake_bin claude-sessions claude-sessions) || return 0
   sd=$(mktemp -d "${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/claude-restore.XXXXXX") || return 0
   sdq=$(__shell_quote "$sd")
@@ -583,6 +581,52 @@ __claude_sessions_restore() {
     rows=$(CLAUDE_SESSIONS_PANES=1 "$sessions_bin" restore picked "$sd")
   fi
   rm -rf "$sd"
+  __claude_sessions_open "$rows"
+}
+
+# Start again every pane a backup saved (leader csa), claude or not, picked in
+# fzf: the backups as __claude_sessions_restore lists them, newest first,
+# each previewed as the sessions it holds, and Enter takes the one under the
+# cursor, whole, with no marks; leaving it restores none. claude-sessions
+# restore all (github:Runeword/claude's packages/sessions/restore.go) writes
+# a row for each of its panes: a session that can be resumed is, as
+# __claude_sessions_restore resumes it, and every other pane opens as a
+# shell in its directory, in its place, the panes stacked with a claude and
+# a claude whose session can't be resumed any more (its conversation or its
+# directory gone), each saying so. A session still open is left out, as csr
+# leaves it out, and the rest of its stack comes back without it. The backup
+# holds only what css saved: the panes a claude ran in and those stacked
+# with one.
+__claude_sessions_restore_all() {
+  if [ -z "$TMUX" ]; then
+    echo "claude: restoring opens a tmux window for each pane; run it in tmux" >&2
+    return 0
+  fi
+  local sd n rows='' sessions_bin
+  sessions_bin=$(__claude_flake_bin claude-sessions claude-sessions) || return 0
+  sd=$(mktemp -d "${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/claude-restore.XXXXXX") || return 0
+  # Enter prints the index of the row under the cursor, {n}, which fzf
+  # expands: nothing when no row is.
+  if "$sessions_bin" restore start "$sd" &&
+    n=$(fzf "${_GIT_FZF_BASE[@]}" --no-keep-right --header 'enter: restore all its panes' \
+      --bind 'enter:become(echo {n})' \
+      --preview "$sessions_bin restore show $(__shell_quote "$sd") {n}" \
+      --preview-window='right,60%,border-none,wrap' <"$sd/backups") &&
+    [ -n "$n" ]; then
+    rows=$("$sessions_bin" restore all "$sd" "$n")
+  fi
+  rm -rf "$sd"
+  __claude_sessions_open "$rows" all
+}
+
+# Open again the panes of rows, which claude-sessions restore writes (picked,
+# asked for the stacks' other panes, or all), then close the gaps a tmux
+# session made again can leave in the session numbers, which
+# __tmux_renumber_sessions (tmux.sh) closes, as when a session closes. A
+# pane out of a stack with no session in it opens only with $2 set to all.
+__claude_sessions_open() {
+  local rows=$1 every=${2:-} id instance dir conns net plugins tsession title stack open _
+  local stack_sh pane window='' was='' marked=''
   [ -n "$rows" ] || return 0
   # The tmux server's stack.sh, which the PERMEANCE_TREE of its environment
   # names: this shell's own tree holds no tmux scripts in bundled mode.
@@ -593,16 +637,17 @@ __claude_sessions_restore() {
   # its network filter, plugins and tmux session ("-" for none), then its
   # title, then the stack its pane was in and "open" for the stack's open
   # pane ("-" for none; a claude-sessions that predates them writes neither).
-  # A stack's other panes, a shell M-h opened under a session, an editor, a
-  # claude the backup couldn't save, each have a row whose id is "-", with
-  # their directory ("-" when the backup has none) and tmux session, stack and
-  # "open" as a session's: each opens again as a shell. A stack's rows come
-  # one after the other, in their order in it: the first opens a window, as a
-  # session out of a stack does, each one after it goes into a stack with
-  # those before, under the stack's open pane, as M-h opens a pane (stack.sh
-  # below), and the one that was open opens again once its stack is whole.
-  # Without stack.sh, each session gets a window of its own, and the other
-  # panes none.
+  # A pane with no session to resume, a shell M-h opened under a session, an
+  # editor, a claude the backup couldn't save or (all) one whose session
+  # can't be resumed, has a row whose id is "-", with its directory ("-" when
+  # there is none) and tmux session, stack and "open" as a session's: it
+  # opens again as a shell. A stack's rows come one after the other, in
+  # their order in it: the first opens a window, as a session out of a stack
+  # does, each one after it goes into a stack with those before, under the
+  # stack's open pane, as M-h opens a pane (stack.sh below), and the one that
+  # was open opens again once its stack is whole. Without stack.sh, each
+  # session gets a window of its own, and so does each other pane with all,
+  # while without all those get none.
   while IFS=$'\t' read -r id instance dir conns net plugins tsession title stack open _; do
     [ -n "$stack_sh" ] && [ -n "$stack" ] || stack=-
     if [ "$stack" = - ] || [ "$stack" != "$was" ]; then
@@ -614,7 +659,7 @@ __claude_sessions_restore() {
       pane=$(__claude_sessions_reopen "$id" "$instance" "$dir" "$conns" "$net" "$plugins" "$tsession" "$window" "$stack_sh") ||
         continue
       printf 'claude: resumed %s in %s\n' "$title" "$dir"
-    elif [ "$stack" != - ]; then
+    elif [ "$stack" != - ] || [ "$every" = all ]; then
       pane=$(__claude_sessions_pane "$dir" "$tsession" "$window" "$stack_sh") || continue
     fi
     [ "$stack" != - ] || continue
