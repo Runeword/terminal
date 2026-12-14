@@ -21,6 +21,16 @@
 //
 // -S SOCKET, before the subcommand's arguments, names the tmux server's
 // socket; $TMUX names it otherwise.
+//
+// $TMUX_PANE_SEARCH_FROM names the pane a search runs from, which query and
+// pick leave out (pane-search.sh sets it to the pane the popup opens over):
+// there is nowhere to go in it, and it is the pane most likely to hold the
+// words typed, in a question to its Claude about the pane looked for.
+// Searched from the pane where a question about a Fable review was being
+// typed, "review fable" ranked that pane first: short, so that each of its
+// words counted more than in the review. A variable rather than a flag, so
+// that the script, read live from the tree, still runs a binary from before
+// it, which ignores the variable where it would refuse the flag.
 package main
 
 import (
@@ -68,11 +78,12 @@ func run(args []string, out io.Writer) error {
 	tc := tmuxClient{socket: *socket}
 	rest := fs.Args()
 	clean := func(s []string) string { return oneLine(strings.Join(s, " ")) }
+	from := oneLine(os.Getenv("TMUX_PANE_SEARCH_FROM"))
 	switch args[0] {
 	case "serve":
 		return serveMain(tc)
 	case "query":
-		return request(tc, "query\t"+clean(rest), out)
+		return request(tc, "query\t"+clean(rest)+"\t"+from, out)
 	case "status":
 		return request(tc, "status", out)
 	case "locate", "preview":
@@ -88,7 +99,7 @@ func run(args []string, out io.Writer) error {
 		if len(rest) < 1 {
 			return errUsage
 		}
-		return request(tc, "pick\t"+rest[0]+"\t"+clean(rest[1:]), out)
+		return request(tc, "pick\t"+rest[0]+"\t"+clean(rest[1:])+"\t"+from, out)
 	case "tune":
 		return tuneMain(out, *apply)
 	}
