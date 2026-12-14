@@ -8,16 +8,17 @@
 //     possibly empty;
 //   - --whole <path> (repeatable): whole files chosen with Tab. The bin decides
 //     per file whether it is tracked (its `git diff --unified=0` is folded into
-//     the captured patch) or untracked (added to the stash tree as a new file).
+//     the captured patch) or untracked (stored in the stash's untracked tree).
 //
 // It mirrors what `git stash create` does internally: the stash's worktree tree
 // is built in a TEMPORARY index (GIT_INDEX_FILE) seeded from the real index's
 // tree, which the captured diff is relative to, so the staged changes are
 // never touched; the stash is the usual two-parent commit stored via `git stash
 // store`, based on HEAD, or with something staged, on a commit of the index's
-// tree, so that it holds the captured changes alone. The captured changes are
-// then reverse-applied out of the working tree (and untracked files removed),
-// so `git stash pop` re-applies exactly them.
+// tree, so that it holds the captured changes alone. Untracked files make it
+// three, as `git stash -u` does: their own tree is the third parent's. The
+// captured changes are then reverse-applied out of the working tree (and
+// untracked files removed), so `git stash pop` re-applies exactly them.
 //
 // Scope: because a coherent per-hunk stash can only come from the working tree,
 // this stashes UNSTAGED changes only; anything staged is left staged.
@@ -31,6 +32,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 )
 
@@ -153,15 +155,13 @@ func run(hunks []byte, whole []string, msg string) error {
 		return err
 	}
 
-	tmp, err := os.CreateTemp("", "git-stash-hunks-index-*")
+	// The temp indexes: git reads a missing index file as an empty index.
+	tmp, err := os.MkdirTemp("", "git-stash-hunks-*")
 	if err != nil {
 		return err
 	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	defer func() { _ = os.Remove(tmp.Name()) }()
-	idxEnv := append([]string{"GIT_INDEX_FILE=" + tmp.Name()}, ident...)
+	defer func() { _ = os.RemoveAll(tmp) }()
+	idxEnv := append([]string{"GIT_INDEX_FILE=" + filepath.Join(tmp, "index")}, ident...)
 
 	// Build the stash's worktree tree in the temp index: the index's tree +
 	// captured changes.
@@ -173,20 +173,34 @@ func run(hunks []byte, whole []string, msg string) error {
 			return fmt.Errorf("applying the picked changes to the stash tree: %w", err)
 		}
 	}
-	for _, u := range untracked {
-		if _, err := git(idxEnv, nil, "add", "--", u); err != nil {
-			return err
-		}
-	}
 	wtree, err := line(idxEnv, "write-tree")
 	if err != nil {
 		return err
+	}
+
+	// The untracked files get a tree of their own, committed with no parent, as
+	// git stash -u commits them. pop checks that tree out without staging it,
+	// while it keeps staged every file it adds from the worktree tree.
+	var ucommit string
+	if len(untracked) > 0 {
+		uEnv := []string{"GIT_INDEX_FILE=" + filepath.Join(tmp, "untracked")}
+		if _, err := git(uEnv, nil, append([]string{"add", "--"}, untracked...)...); err != nil {
+			return err
+		}
+		var utree string
+		if utree, err = line(uEnv, "write-tree"); err != nil {
+			return err
+		}
+		if ucommit, err = line(ident, "commit-tree", utree, "-m", "untracked files on "+msg); err != nil {
+			return err
+		}
 	}
 
 	// Two-parent stash commit on base: HEAD, or with something staged, a commit
 	// of the index's tree on HEAD, which the captured changes are relative to.
 	// The index commit's tree is base's, so nothing staged is recorded: pop
 	// merges base..stash, the captured changes alone, and --index adds nothing.
+	// The untracked files' commit, if any, is the third parent.
 	base, err := line(ident, "rev-parse", "HEAD")
 	if err != nil {
 		return err
@@ -204,7 +218,11 @@ func run(hunks []byte, whole []string, msg string) error {
 	if err != nil {
 		return err
 	}
-	wcommit, err := line(ident, "commit-tree", wtree, "-p", base, "-p", icommit, "-m", msg)
+	commitTree := []string{"commit-tree", wtree, "-p", base, "-p", icommit}
+	if ucommit != "" {
+		commitTree = append(commitTree, "-p", ucommit)
+	}
+	wcommit, err := line(ident, append(commitTree, "-m", msg)...)
 	if err != nil {
 		return err
 	}
