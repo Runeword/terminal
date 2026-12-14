@@ -380,7 +380,10 @@ func (s *server) queryVector(text string) []float32 {
 	return v
 }
 
-func (s *server) search(raw string) []result {
+// search ranks the panes for a query, all but from, the pane the search runs
+// from (none: all of them). It is left out before the ranking, so that the
+// scores of the others are scaled without it.
+func (s *server) search(raw, from string) []result {
 	q := parseQuery(raw)
 	var qvec []float32
 	if s.emb != nil && q.semanticText() != "" {
@@ -390,7 +393,11 @@ func (s *server) search(raw string) []result {
 	weights := s.picks.weights(raw, now)
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	r := ranking{corpus: s.corpus, panes: s.order, vectors: s.vectors, qvec: qvec, alpha: s.alpha, picks: weights, now: now}
+	panes := s.order
+	if from != "" {
+		panes = slices.DeleteFunc(slices.Clone(panes), func(p *pane) bool { return p.id == from })
+	}
+	r := ranking{corpus: s.corpus, panes: panes, vectors: s.vectors, qvec: qvec, alpha: s.alpha, picks: weights, now: now}
 	return r.rank(q)
 }
 
@@ -412,11 +419,11 @@ func (s *server) handle(conn net.Conn) {
 	defer func() { _ = w.Flush() }()
 	switch f[0] {
 	case "query":
-		s.writeResults(w, s.search(arg(1)))
+		s.writeResults(w, s.search(arg(1), arg(2)))
 	case "locate":
 		_, _ = fmt.Fprintln(w, s.locate(arg(1), arg(2)))
 	case "pick":
-		if err := s.pick(arg(1), arg(2)); err != nil {
+		if err := s.pick(arg(1), arg(2), arg(3)); err != nil {
 			_, _ = fmt.Fprintln(w, err)
 			return
 		}
@@ -507,12 +514,14 @@ func (s *server) locate(paneID, r string) string {
 	return strconv.Itoa(max(0, min(want, len(all)-1)))
 }
 
-// pick logs a pick, with the scores the panes have for the query now.
-func (s *server) pick(paneID, raw string) error {
+// pick logs a pick, with the scores the panes have for the query now, the
+// pane the search ran from left out as it was from the rows picked from, so
+// that tune replays the ranking that was shown.
+func (s *server) pick(paneID, raw, from string) error {
 	if normalQuery(raw) == "" {
 		return nil
 	}
-	results := s.search(raw)
+	results := s.search(raw, from)
 	rec := pickRecord{Time: s.now().Unix(), Query: raw, Pane: paneID}
 	for i, r := range results {
 		if i == rankedFeatures {
