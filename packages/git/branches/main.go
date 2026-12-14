@@ -480,7 +480,7 @@ func switchArgs(current, pager string) []string {
 	return []string{
 		"--delimiter=\t",
 		"--with-nth={1}",
-		fmt.Sprintf("--preview=echo {1} {4..}; git diff --color=always --end-of-options %s..{2} | %s", shellQuote(current), pager),
+		fmt.Sprintf("--preview=echo {1} {4..}; git diff --color=always --end-of-options %s..{2} -- | %s", shellQuote(current), pager),
 		previewWindow,
 	}
 }
@@ -521,7 +521,7 @@ func mergeBranch() error {
 	args := []string{
 		fmt.Sprintf("--header=merge into %s", info.current),
 		"--bind=tab:down,btab:up",
-		fmt.Sprintf("--preview=echo {}; git diff --color=always --end-of-options %s...{} | %s", shellQuote(info.current), info.pager),
+		fmt.Sprintf("--preview=echo {}; git diff --color=always --end-of-options %s...{} -- | %s", shellQuote(info.current), info.pager),
 		previewWindow,
 	}
 	args = append(args, os.Args[2:]...)
@@ -551,7 +551,7 @@ func cherryPick() error {
 	// Step 1: pick a branch.
 	branchArgs := []string{
 		fmt.Sprintf("--header=cherry-pick into %s", info.current),
-		"--preview=echo {}; git log --oneline --color=always --end-of-options {}",
+		"--preview=" + logPreview,
 		previewWindow,
 	}
 	branchArgs = append(branchArgs, os.Args[2:]...)
@@ -565,8 +565,7 @@ func cherryPick() error {
 	}
 
 	// Step 2: pick commits from that branch that are not in HEAD.
-	// --no-color: cherryPickCmd finds the picked commits by their first field.
-	commits, err := gitLines("log", "--oneline", "--no-color", branch, "--not", "HEAD")
+	commits, err := branchCommits(branch)
 	if err != nil {
 		return err
 	}
@@ -578,7 +577,7 @@ func cherryPick() error {
 		"--multi",
 		"--bind=ctrl-a:select-all",
 		fmt.Sprintf("--header=%s", branch),
-		fmt.Sprintf("--preview=echo {}; git show --color=always --decorate {1} | %s", info.pager),
+		fmt.Sprintf("--preview=echo {}; git show --color=always --decorate {1} -- | %s", info.pager),
 		previewWindow,
 	}
 	commitArgs = append(commitArgs, os.Args[2:]...)
@@ -618,6 +617,18 @@ func cherryPickCmd(commits []string, selected string) string {
 	return "git cherry-pick " + strings.Join(quoted, " ")
 }
 
+// logPreview is gcp's and gdb's preview of a branch: its log.
+const logPreview = "echo {}; git log --oneline --color=always --end-of-options {} --"
+
+// branchCommits lists the commits on branch that HEAD lacks, newest first, one
+// git log --oneline line each, without color: cherryPickCmd finds the picked
+// ones by their first field. As in every git command here, -- ends the
+// revisions: without it, git refuses a branch that is also a path in the cwd
+// (docs, beside a directory docs) as ambiguous.
+func branchCommits(branch string) ([]string, error) {
+	return gitLines("log", "--oneline", "--no-color", "--end-of-options", "HEAD.."+branch, "--")
+}
+
 // diffBranches picks 1-2 branches, then files from their diff, and outputs an editor command.
 func diffBranches() error {
 	info, err := fetchBranches(false, false)
@@ -628,7 +639,7 @@ func diffBranches() error {
 	// Step 1: pick 1 or 2 branches.
 	branchArgs := []string{
 		"--multi",
-		"--preview=echo {}; git log --oneline --color=always --end-of-options {}",
+		"--preview=" + logPreview,
 		previewWindow,
 	}
 	branchArgs = append(branchArgs, os.Args[2:]...)
@@ -657,7 +668,7 @@ func diffBranches() error {
 	}
 
 	// Step 2: pick files from the diff.
-	files, err := gitLines("diff", "--name-only", branch1, branch2)
+	files, err := diffFiles(branch1, branch2)
 	if err != nil {
 		return err
 	}
@@ -692,6 +703,12 @@ func diffBranches() error {
 
 	fmt.Print(editorCmd(editor, cdup, strings.Split(selectedFiles, "\n")))
 	return nil
+}
+
+// diffFiles lists the files that differ between rev1 and rev2, relative to the
+// repo root.
+func diffFiles(rev1, rev2 string) ([]string, error) {
+	return gitLines("diff", "--name-only", "--end-of-options", rev1, rev2, "--")
 }
 
 // editorCmd is the command diff-branches prints to open the picked files: each
@@ -758,7 +775,7 @@ func worktreeAdd() error {
 
 	fzfArgs := []string{
 		fmt.Sprintf("--header=%s", header),
-		fmt.Sprintf("--preview=echo {}; git diff --color=always --end-of-options %s..{} | %s",
+		fmt.Sprintf("--preview=echo {}; git diff --color=always --end-of-options %s..{} -- | %s",
 			shellQuote(info.current), info.pager),
 		previewWindow,
 	}
@@ -881,7 +898,7 @@ func worktreeRemove() error {
 		fmt.Sprintf("--header=%s", header),
 		"--with-nth=1,2,3",
 		"--delimiter=\t",
-		fmt.Sprintf("--preview=echo {1} {2} {3}; git diff --color=always --end-of-options %s..{5} | %s",
+		fmt.Sprintf("--preview=echo {1} {2} {3}; git diff --color=always --end-of-options %s..{5} -- | %s",
 			shellQuote(currentBranch), pager),
 		previewWindow,
 	}
@@ -989,7 +1006,7 @@ func worktreeSwitch() error {
 		fmt.Sprintf("--header=%s", header),
 		"--with-nth=1,2,3",
 		"--delimiter=\t",
-		"--preview=echo {1} {2} {3}; echo; git -C {4} status --short --branch; echo; git log --oneline --color=always -n 20 --end-of-options {5}",
+		"--preview=" + worktreeSwitchPreview,
 		previewWindow,
 	}
 	fzfArgs = append(fzfArgs, os.Args[2:]...)
@@ -1009,6 +1026,10 @@ func worktreeSwitch() error {
 	fmt.Printf("builtin cd %s ", shellQuote(parts[3]))
 	return nil
 }
+
+// worktreeSwitchPreview is gws's preview of a worktreeChoice row: the
+// worktree's status, then its branch's log.
+const worktreeSwitchPreview = "echo {1} {2} {3}; echo; git -C {4} status --short --branch; echo; git log --oneline --color=always -n 20 --end-of-options {5} --"
 
 // stashApply picks a stash then files from it, and outputs the command that
 // applies the stash's changes to them (stashApplyCmd).
