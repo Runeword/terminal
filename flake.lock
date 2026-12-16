@@ -1,27 +1,5 @@
 {
   "nodes": {
-    "claude-sandbox": {
-      "inputs": {
-        "nixpkgs": [
-          "nixpkgs"
-        ]
-      },
-      "locked": {
-        "lastModified": 1795460758,
-        "narHash": "sha256-rCi6+9LF+ndi7ujIQw+oG1Comnor/wfx8ljbW2ZmdPI=",
-        "ref": "main",
-        "rev": "ac850582d95ddfb548e29a6fc5e63f25fa7346c4",
-        "shallow": true,
-        "type": "git",
-        "url": "ssh://git@github.com/Runeword/claude-sandbox"
-      },
-      "original": {
-        "ref": "main",
-        "shallow": true,
-        "type": "git",
-        "url": "ssh://git@github.com/Runeword/claude-sandbox"
-      }
-    },
     "flake-utils": {
       "inputs": {
         "systems": "systems"
@@ -100,7 +78,6 @@
     },
     "root": {
       "inputs": {
-        "claude-sandbox": "claude-sandbox",
         "flake-utils": "flake-utils",
         "lefthook": "lefthook",
         "nixpkgs": "nixpkgs",
