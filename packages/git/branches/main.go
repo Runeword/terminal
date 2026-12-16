@@ -8,7 +8,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	fzf "github.com/junegunn/fzf/src"
@@ -25,10 +28,15 @@ func main() {
 		os.Exit(1)
 	}
 
-	// Every subcommand needs a work tree. Exit silently when invoked outside
-	// one so leader-key chords stay quiet in unrelated directories.
-	if err := exec.Command("git", "rev-parse", "--is-inside-work-tree").Run(); err != nil {
-		return
+	// Every subcommand but worktree-switch needs a work tree. Exit silently
+	// when invoked outside one so leader-key chords stay quiet in unrelated
+	// directories. worktree-switch also lists the repositories below the
+	// directory it runs in, so it runs anywhere, and stays quiet itself when
+	// it finds nowhere to go.
+	if os.Args[1] != "worktree-switch" {
+		if err := exec.Command("git", "rev-parse", "--is-inside-work-tree").Run(); err != nil {
+			return
+		}
 	}
 
 	var err error
@@ -117,11 +125,12 @@ type worktree struct {
 	locked   bool
 }
 
-// listWorktrees parses `git worktree list --porcelain`. The first entry is the
-// main worktree. Robust against paths with spaces and detached/bare/locked
+// listWorktrees parses `git worktree list --porcelain` run in dir: the
+// worktrees of the repository dir is in. The first entry is the main
+// worktree. Robust against paths with spaces and detached/bare/locked
 // worktrees, unlike the plain whitespace-delimited format.
-func listWorktrees() ([]worktree, error) {
-	out, err := runGit("worktree", "list", "--porcelain")
+func listWorktrees(dir string) ([]worktree, error) {
+	out, err := runGit("-C", dir, "worktree", "list", "--porcelain")
 	if err != nil {
 		return nil, err
 	}
@@ -173,17 +182,29 @@ func worktreeChoice(wt worktree) (line string, ok bool) {
 	if wt.bare {
 		return "", false
 	}
-	short := wt.head
-	if len(short) > 7 {
-		short = short[:7]
-	}
-	label, target := "(detached)", wt.head
+	target := wt.head
 	if !wt.detached && wt.branch != "" {
-		name := strings.TrimPrefix(wt.branch, "refs/heads/")
-		label, target = "["+name+"]", name
+		target = strings.TrimPrefix(wt.branch, "refs/heads/")
 	}
 	return fmt.Sprintf("%s\t%s\t%s\t%s\t%s",
-		filepath.Base(wt.path), short, label, wt.path, target), true
+		filepath.Base(wt.path), shortHead(wt), worktreeLabel(wt), wt.path, target), true
+}
+
+// shortHead is wt's commit, cut to 7 characters.
+func shortHead(wt worktree) string {
+	if len(wt.head) > 7 {
+		return wt.head[:7]
+	}
+	return wt.head
+}
+
+// worktreeLabel is "[branch]" for the branch checked out in wt, else
+// "(detached)".
+func worktreeLabel(wt worktree) string {
+	if wt.detached || wt.branch == "" {
+		return "(detached)"
+	}
+	return "[" + strings.TrimPrefix(wt.branch, "refs/heads/") + "]"
 }
 
 type branchInfo struct {
@@ -743,7 +764,7 @@ func worktreeAdd() error {
 	})
 	g.Go(func() error {
 		var err error
-		worktrees, err = listWorktrees()
+		worktrees, err = listWorktrees(".")
 		return err
 	})
 	if err := g.Wait(); err != nil {
@@ -852,7 +873,7 @@ func worktreeRemove() error {
 	})
 	g.Go(func() error {
 		var err error
-		worktrees, err = listWorktrees()
+		worktrees, err = listWorktrees(".")
 		return err
 	})
 	g.Go(func() error {
@@ -951,85 +972,252 @@ func within(dir, root string) bool {
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
-// worktreeSwitch lists existing worktrees and outputs a `cd` into the selected
-// one. Unlike switchBranch (branch-centric, includes branches with no
-// worktree), this lists only checked-out worktrees, so it is a fast jump
-// between parallel checkouts. Bare entries are skipped. The picker stays quiet
-// unless at least two worktrees exist — with only the main checkout there is
-// nowhere to switch to.
+// searchTimeout bounds gws's search for the repositories below the directory
+// it runs in: a search of home takes under a second, one of / would go on for
+// minutes.
+const searchTimeout = 2 * time.Second
+
+// worktreeSwitch lists worktrees and outputs a `cd` into the selected one:
+// those of the repository the cwd is in, and of every repository below the
+// cwd, nested clones and submodules included (switchWorktrees), so it runs
+// outside a repository too. Unlike switchBranch (branch-centric, includes
+// branches with no worktree), this lists only checked-out worktrees, so it is
+// a fast jump between parallel checkouts. The picker stays quiet unless there
+// is a worktree to go to besides the one the cwd is in.
 func worktreeSwitch() error {
-	var currentBranch, currentCommit string
-	var detached bool
-	var worktrees []worktree
-
-	var g errgroup.Group
-	g.Go(func() error {
-		var err error
-		currentBranch, detached, err = detectHead()
-		return err
-	})
-	g.Go(func() error {
-		var err error
-		currentCommit, err = gitLine("rev-parse", "--short", "HEAD")
-		return err
-	})
-	g.Go(func() error {
-		var err error
-		worktrees, err = listWorktrees()
-		return err
-	})
-	if err := g.Wait(); err != nil {
-		return err
-	}
-
-	var displayLines []string
-	for _, wt := range worktrees {
-		if line, ok := worktreeChoice(wt); ok {
-			displayLines = append(displayLines, line)
-		}
-	}
-	if len(displayLines) < 2 {
-		return nil
-	}
-
-	currentDir, err := os.Getwd()
+	cwd, err := os.Getwd()
 	if err != nil {
 		return err
 	}
-	branchLabel := "[" + currentBranch + "]"
-	if detached {
-		branchLabel = "(detached)"
-	}
-	header := fmt.Sprintf("%s\t%s\t%s", filepath.Base(currentDir), currentCommit, branchLabel)
-
-	fzfArgs := []string{
-		fmt.Sprintf("--header=%s", header),
-		"--with-nth=1,2,3",
-		"--delimiter=\t",
-		"--preview=" + worktreeSwitchPreview,
-		previewWindow,
-	}
-	fzfArgs = append(fzfArgs, os.Args[2:]...)
-
-	selected, err := runFzf(displayLines, fzfArgs...)
+	// git records each worktree's path resolved, so the search starts from the
+	// resolved cwd: the paths it finds are then git's, and a cwd reached
+	// through a symlink is searched too (the search follows no symlink).
+	root, err := filepath.EvalSymlinks(cwd)
 	if err != nil {
 		return err
 	}
-	if selected == "" {
+	wts, here, cut := switchWorktrees(root, time.Now().Add(searchTimeout))
+	if len(wts) == 0 || (len(wts) == 1 && here == 0) {
 		return nil
 	}
 
-	parts := strings.SplitN(selected, "\t", 5)
-	if len(parts) < 4 {
-		return nil
+	// Home, resolved like the paths, for tilde; "" shows the paths whole.
+	home, err := os.UserHomeDir()
+	if err == nil {
+		home, err = filepath.EvalSymlinks(home)
 	}
-	fmt.Printf("builtin cd %s ", shellQuote(parts[3]))
+	if err != nil {
+		home = ""
+	}
+
+	header := tilde(root, home)
+	if here >= 0 {
+		header += "  " + shortHead(wts[here]) + "  " + worktreeLabel(wts[here])
+	}
+	if cut {
+		header += fmt.Sprintf("  (stopped searching after %v)", searchTimeout)
+	}
+
+	args := append(worktreeSwitchArgs(header), os.Args[2:]...)
+	selected, err := runFzf(worktreeSwitchRows(wts, root, home), args...)
+	if err != nil {
+		return err
+	}
+	fmt.Print(worktreeSwitchCmd(selected))
 	return nil
 }
 
-// worktreeSwitchPreview is gws's preview of a worktreeChoice row: the
-// worktree's status, then its branch's log.
-const worktreeSwitchPreview = "echo {1} {2} {3}; echo; git -C {4} status --short --branch; echo; git log --oneline --color=always -n 20 --end-of-options {5} --"
+// switchWorktrees lists the worktrees gws offers when run in root: those of
+// the repository root is in, the main one first as git lists them, then
+// those of each repository findRepos finds below root, in its order. Each
+// comes once, and none bare: there is nothing to cd into. here is the index
+// of the worktree root is in, -1 outside one; cut, that the search stopped at
+// deadline. Where git fails, that repository alone is left out: outside a
+// repository, root has no worktrees of its own, and a nested one git can't
+// read (a .git file whose git dir is gone, one another user owns) leaves the
+// others listed.
+func switchWorktrees(root string, deadline time.Time) (wts []worktree, here int, cut bool) {
+	var own []worktree
+	var repos []string
+	var g errgroup.Group
+	g.Go(func() error {
+		own, _ = listWorktrees(root)
+		return nil
+	})
+	g.Go(func() error {
+		repos, cut = findRepos(root, deadline)
+		return nil
+	})
+	_ = g.Wait() // neither returns an error
+
+	seen := make(map[string]bool)
+	add := func(list []worktree) {
+		for _, wt := range list {
+			if !wt.bare && !seen[wt.path] {
+				seen[wt.path] = true
+				wts = append(wts, wt)
+			}
+		}
+	}
+	add(own)
+
+	// The worktree root is in is the deepest of those holding it: a worktree
+	// can lie in another of its repository's (.claude/worktrees/x).
+	here = -1
+	for i, wt := range wts {
+		if within(root, wt.path) && (here < 0 || len(wt.path) > len(wts[here].path)) {
+			here = i
+		}
+	}
+
+	// A directory found that is one of these worktrees needs no git of its
+	// own; git runs in the others in parallel, their lists kept in order.
+	repos = slices.DeleteFunc(repos, func(dir string) bool { return seen[dir] })
+	lists := make([][]worktree, len(repos))
+	var lg errgroup.Group
+	lg.SetLimit(runtime.NumCPU())
+	for i, dir := range repos {
+		lg.Go(func() error {
+			lists[i], _ = listWorktrees(dir)
+			return nil
+		})
+	}
+	_ = lg.Wait() // no goroutine returns an error
+	for _, list := range lists {
+		add(list)
+	}
+	return wts, here, cut
+}
+
+// findRepos lists the directories below root that hold a .git, a directory
+// or a file (a linked worktree's, a submodule's, a repository's whose git dir
+// is elsewhere), in tree order: the ones inside a directory right after it.
+// It reads the directories of each level in parallel, a level at a time: one
+// directory at a time, a search of home takes seconds. It follows no
+// symlink, and doesn't descend into a .git or a node_modules. It stops at
+// deadline, cut then true, with what it found until then.
+func findRepos(root string, deadline time.Time) (repos []string, cut bool) {
+	level := []string{root}
+	for len(level) > 0 && !cut {
+		subs := make([][]string, len(level))
+		found := make([]bool, len(level))
+		var g errgroup.Group
+		g.SetLimit(runtime.NumCPU())
+		for i, dir := range level {
+			if time.Now().After(deadline) {
+				cut = true
+				break
+			}
+			g.Go(func() error {
+				subs[i], found[i] = scanDir(dir)
+				return nil
+			})
+		}
+		_ = g.Wait() // no goroutine returns an error
+		var next []string
+		for i, dir := range level {
+			if found[i] && dir != root {
+				repos = append(repos, dir)
+			}
+			next = append(next, subs[i]...)
+		}
+		level = next
+	}
+	sep := string(filepath.Separator)
+	slices.SortFunc(repos, func(a, b string) int {
+		return slices.Compare(strings.Split(a, sep), strings.Split(b, sep))
+	})
+	return repos, cut
+}
+
+// scanDir reads dir for findRepos: the directories in it to search next, and
+// whether it holds a .git. Of a directory it can't read, it keeps what
+// ReadDir read before failing, if anything.
+func scanDir(dir string) (subs []string, repo bool) {
+	entries, _ := os.ReadDir(dir)
+	for _, e := range entries {
+		switch {
+		case e.Name() == ".git":
+			repo = true
+		case e.IsDir() && e.Name() != "node_modules":
+			subs = append(subs, filepath.Join(dir, e.Name()))
+		}
+	}
+	return subs, repo
+}
+
+// worktreeSwitchRows renders wts as gws's rows, each tab-delimited:
+//
+//	shown \t path
+//
+// Only shown is displayed: the worktree's location, padded so that the
+// commits line up after it, then its short commit and its branch. path,
+// hidden, is the cd target, last so that a tab in it can't shift the fields
+// (a tab in the location shown becomes a space).
+func worktreeSwitchRows(wts []worktree, root, home string) []string {
+	locs := make([]string, len(wts))
+	width := 0
+	for i, wt := range wts {
+		locs[i] = strings.ReplaceAll(location(wt.path, root, home), "\t", " ")
+		width = max(width, utf8.RuneCountInString(locs[i]))
+	}
+	rows := make([]string, len(wts))
+	for i, wt := range wts {
+		rows[i] = fmt.Sprintf("%-*s  %s  %s\t%s", width, locs[i], shortHead(wt), worktreeLabel(wt), wt.path)
+	}
+	return rows
+}
+
+// location is how gws shows path: relative to root, the directory it runs
+// in, when path is root (".") or lies below it, else as tilde writes it.
+func location(path, root, home string) string {
+	if within(path, root) {
+		if rel, err := filepath.Rel(root, path); err == nil {
+			return rel
+		}
+	}
+	return tilde(path, home)
+}
+
+// tilde is path with ~ for home when it is home or lies below it, else path.
+func tilde(path, home string) string {
+	if home == "" || !within(path, home) {
+		return path
+	}
+	rel, err := filepath.Rel(home, path)
+	if err != nil {
+		return path
+	}
+	return filepath.Join("~", rel)
+}
+
+// worktreeSwitchArgs are the fzf options gws puts before the caller's: fzf
+// splits worktreeSwitchRows' rows at tabs and shows, and so searches, the
+// first field alone.
+func worktreeSwitchArgs(header string) []string {
+	return []string{
+		"--header=" + header,
+		"--delimiter=\t",
+		"--with-nth={1}",
+		"--preview=" + worktreeSwitchPreview,
+		previewWindow,
+	}
+}
+
+// worktreeSwitchCmd is the command gws prints for row, the one picked of
+// worktreeSwitchRows': a cd into its worktree.
+func worktreeSwitchCmd(row string) string {
+	_, path, ok := strings.Cut(row, "\t")
+	if !ok || path == "" {
+		return ""
+	}
+	return "builtin cd " + shellQuote(path) + " "
+}
+
+// worktreeSwitchPreview is gws's preview of a worktreeSwitchRows row: the
+// worktree's status, then its log, both read in the worktree, since its
+// repository may not be the cwd's.
+const worktreeSwitchPreview = "echo {1}; echo; git -C {2..} status --short --branch; echo; git -C {2..} log --oneline --color=always -n 20 --end-of-options HEAD --"
 
 // stashApply picks a stash then files from it, and outputs the command that
 // applies the stash's changes to them (stashApplyCmd).
