@@ -353,6 +353,178 @@ func TestWorktreeRemoveCmd(t *testing.T) {
 	}
 }
 
+// TestFindRepos searches a tree with a .git at several depths, a directory
+// or a file: it finds each directory holding one below the root, in tree
+// order, but none inside a .git or a node_modules or through a symlink; and
+// past its deadline it stops, and says so.
+func TestFindRepos(t *testing.T) {
+	root := t.TempDir()
+	for _, dir := range []string{".git/x/.git", "a/.git", "a/sub", "a-b/.git", "b/c/.git", ".hidden/h/.git", "node_modules/n/.git"} {
+		if err := os.MkdirAll(filepath.Join(root, dir), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(root, "a", "sub", ".git"), []byte("gitdir: /elsewhere\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(root, "b"), filepath.Join(root, "link")); err != nil {
+		t.Fatal(err)
+	}
+	var all []string
+	for _, dir := range []string{".hidden/h", "a", "a/sub", "a-b", "b/c"} {
+		all = append(all, filepath.Join(root, dir))
+	}
+
+	tests := []struct {
+		name     string
+		deadline time.Time
+		want     []string
+		cut      bool
+	}{
+		{"before its deadline", time.Now().Add(time.Minute), all, false},
+		{"past its deadline", time.Now().Add(-time.Second), nil, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, cut := findRepos(root, tt.deadline)
+			if !slices.Equal(got, tt.want) || cut != tt.cut {
+				t.Errorf("got %q, cut %v\nwant %q, cut %v", got, cut, tt.want, tt.cut)
+			}
+		})
+	}
+}
+
+// TestWorktreeSwitchRows: gws shows a worktree by its path relative to the
+// directory it runs in when inside it, else with ~ for home, padded so that
+// the commits line up, then its commit and branch, and hides the path itself
+// after a tab.
+func TestWorktreeSwitchRows(t *testing.T) {
+	wts := []worktree{
+		{path: "/h/p", head: "abcdef1234", branch: "refs/heads/main"},
+		{path: "/h/p/libs/n", head: "0123456789", branch: "refs/heads/feat/x"},
+		{path: "/h/p_1", head: "deadbeefcafe", detached: true},
+		{path: "/srv/w", head: "feedface", branch: "refs/heads/fix"},
+		{path: "/h/p/a\tb", head: "abc", branch: "refs/heads/t"},
+	}
+	want := []string{
+		".       abcdef1  [main]\t/h/p",
+		"libs/n  0123456  [feat/x]\t/h/p/libs/n",
+		"~/p_1   deadbee  (detached)\t/h/p_1",
+		"/srv/w  feedfac  [fix]\t/srv/w",
+		"a b     abc  [t]\t/h/p/a\tb",
+	}
+	if got := worktreeSwitchRows(wts, "/h/p", "/h"); !slices.Equal(got, want) {
+		t.Errorf("got  %q\nwant %q", got, want)
+	}
+}
+
+// TestWorktreeSwitchPick runs gws's rows through fzf with gws's options, a
+// --filter query standing in for the user's search: it matches what the rows
+// show and not the paths hidden after it, and the row it picks makes a cd
+// into its worktree, whole.
+func TestWorktreeSwitchPick(t *testing.T) {
+	t.Setenv("FZF_DEFAULT_OPTS_FILE", "")
+	t.Setenv("FZF_DEFAULT_OPTS", "")
+	rows := worktreeSwitchRows([]worktree{
+		{path: "/h/p", head: "abcdef1234", branch: "refs/heads/main"},
+		{path: "/h/p/libs/n", head: "0123456789", branch: "refs/heads/feat/x"},
+		{path: "/h/p_1\tx", head: "deadbeefcafe", detached: true},
+	}, "/h/p", "/h")
+	tests := []struct{ query, want string }{
+		{"libs", "builtin cd '/h/p/libs/n' "},
+		{"main", "builtin cd '/h/p' "},
+		{"detached", "builtin cd '/h/p_1\tx' "},
+		{"/h/p", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.query, func(t *testing.T) {
+			got, err := runFzf(rows, append(worktreeSwitchArgs("p"), "--exact", "--filter="+tt.query)...)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(got, "\n") {
+				t.Fatalf("%q matches more than one row: %q", tt.query, got)
+			}
+			if cmd := worktreeSwitchCmd(got); cmd != tt.want {
+				t.Errorf("picked %q: got %q, want %q", got, cmd, tt.want)
+			}
+		})
+	}
+}
+
+// TestSwitchWorktrees runs git in a repo, outer, with a worktree beside it and
+// one inside it, and in a repo nested in outer, with a worktree beside outer.
+// From outer, or a directory of it, gws lists outer's worktrees, then the
+// nested repo's; from the directory holding them all, in no repo, the same in
+// the order its search finds them; from the nested repo, the nested repo's;
+// from the worktree inside outer, outer's, that one being where it runs. Each
+// comes once. The preview of the nested repo's worktree, run from outer,
+// shows the nested repo's log.
+func TestSwitchWorktrees(t *testing.T) {
+	// Resolved, as git records the worktrees (macOS's temp dir is a symlink).
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", dir)
+	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+	t.Setenv("GIT_CONFIG_SYSTEM", "/dev/null")
+	for _, v := range []string{"GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"} {
+		t.Setenv(v, "t")
+	}
+	git := func(args ...string) {
+		t.Helper()
+		if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
+			t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
+		}
+	}
+	outer, outer1 := filepath.Join(dir, "outer"), filepath.Join(dir, "outer_1")
+	inside, libs := filepath.Join(outer, ".wt", "in"), filepath.Join(outer, "libs")
+	nested, nested1 := filepath.Join(libs, "nested"), filepath.Join(dir, "nested_1")
+	git("init", "-q", "-b", "main", outer)
+	git("-C", outer, "commit", "-q", "--allow-empty", "-m", "outer's start")
+	git("-C", outer, "worktree", "add", "-q", "-b", "feat", outer1)
+	git("-C", outer, "worktree", "add", "-q", "-b", "in", inside)
+	git("init", "-q", "-b", "main", nested)
+	git("-C", nested, "commit", "-q", "--allow-empty", "-m", "nested's start")
+	git("-C", nested, "worktree", "add", "-q", "--detach", nested1)
+
+	tests := []struct {
+		name, root string
+		want       []string
+		here       int
+	}{
+		{"from outer", outer, []string{outer, inside, outer1, nested, nested1}, 0},
+		{"from a directory of outer", libs, []string{outer, inside, outer1, nested, nested1}, 0},
+		{"from no repo", dir, []string{nested, nested1, outer, inside, outer1}, -1},
+		{"from the nested repo", nested, []string{nested, nested1}, 0},
+		{"from the worktree inside outer", inside, []string{outer, inside, outer1}, 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			wts, here, cut := switchWorktrees(tt.root, time.Now().Add(time.Minute))
+			got := make([]string, len(wts))
+			for i, wt := range wts {
+				got[i] = wt.path
+			}
+			if !slices.Equal(got, tt.want) || here != tt.here || cut {
+				t.Errorf("got %q, here %d, cut %v\nwant %q, here %d, not cut", got, here, cut, tt.want, tt.here)
+			}
+		})
+	}
+
+	t.Run("the nested repo's worktree's preview, from outer", func(t *testing.T) {
+		t.Chdir(outer)
+		wts, _, _ := switchWorktrees(outer, time.Now().Add(time.Minute))
+		rows := worktreeSwitchRows(wts, outer, dir)
+		cmd := fzfExpand(worktreeSwitchPreview, rows[len(rows)-1])
+		out, err := exec.Command("sh", "-c", cmd).CombinedOutput()
+		if err != nil || !strings.Contains(string(out), "nested's start") || strings.Contains(string(out), "outer's start") {
+			t.Errorf("%s: %v\n%s\nwant the nested repo's log alone", cmd, err, out)
+		}
+	})
+}
+
 // TestStashApplyCmd stashes f.txt's first line, then runs the command gsy
 // prints from a subdirectory: it applies the line to the file as stashed from,
 // and refuses a file edited since, keeping the edit (git restore --source
@@ -434,7 +606,7 @@ func TestStashApplyCmd(t *testing.T) {
 // that is both a revision and a path in the cwd as ambiguous, unless -- ends
 // the revisions.
 func TestRevisionsAreNotPaths(t *testing.T) {
-	repo := docsRepo(t)
+	docsRepo(t)
 
 	t.Run("gcp's commits", func(t *testing.T) {
 		got, err := branchCommits("docs")
@@ -450,7 +622,6 @@ func TestRevisionsAreNotPaths(t *testing.T) {
 
 	previews := []struct{ name, preview, row, want string }{
 		{"gcp's and gdb's branches", logPreview, "docs", "add the guide"},
-		{"gws", worktreeSwitchPreview, "r\tabc1234\t[docs]\t" + repo + "\tdocs", "add the guide"},
 		{"gbs", previewOf(t, switchArgs("main", "cat")), "  docs\tdocs\t\t", "how to begin"},
 	}
 	for _, tt := range previews {
