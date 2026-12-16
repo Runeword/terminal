@@ -9,6 +9,19 @@
   terminal,
   devShellHelpers,
 }:
+let
+  # The entries of sources/.claude/sandbox-pins, read the way claude-sandbox's
+  # launcher reads them at every launch: `#` starts a comment, the blanks
+  # around an entry and one trailing `/` go, and a line left empty is skipped.
+  sandboxPins = lib.filter (entry: entry != "") (
+    map (line: lib.removeSuffix "/" (lib.trim (lib.head (lib.splitString "#" line)))) (
+      lib.splitString "\n" (builtins.readFile ../sources/.claude/sandbox-pins)
+    )
+  );
+  # Whether a session finds the path read-only: it is listed, or sits under a
+  # listed directory.
+  pinned = path: lib.any (entry: path == entry || lib.hasPrefix "${entry}/" path) sandboxPins;
+in
 {
   testAllWrappersHaveSmoke = {
     expr = lib.all (w: w ? passthru.tests.smoke) (lib.attrValues wrappers);
@@ -140,6 +153,55 @@
         _: node: lib.hasPrefix "ssh://" (node.original.url or "") && !(node.original ? ref)
       ) (lib.importJSON ../flake.lock).nodes
     );
+    expected = [ ];
+  };
+  # The sandbox launcher pins what sources/.claude/sandbox-pins lists, and
+  # refuses to launch on a list it can't use: a missing one, or an entry with an
+  # empty, . or .. component or whitespace. A listed path that doesn't exist it
+  # only reports, and leaves unpinned: a session could create it, and the host
+  # would run what it finds there. Lists the entries that are malformed or
+  # missing from sources/. How the launcher pins a list is claude-sandbox's own
+  # test.
+  testSandboxPinsExist = {
+    expr = lib.filter (
+      entry:
+      lib.any (part: lib.hasInfix part "/${entry}/") [
+        "//"
+        "/./"
+        "/../"
+      ]
+      || builtins.match ".*[[:space:]].*" entry != null
+      || !builtins.pathExists (../sources + "/${entry}")
+    ) sandboxPins;
+    expected = [ ];
+  };
+  # What the host runs from this tree on its own stays pinned: the list's own
+  # directory, the shell startup chain, the leader-key table, and the git,
+  # delta and direnv config. Lists what no entry covers.
+  testSandboxPinsCoverHostRunConfig = {
+    expr = lib.filter (path: !pinned path) [
+      ".claude"
+      ".config/zsh"
+      ".config/bash"
+      ".config/shell/xdg.sh"
+      ".config/shell/variables.sh"
+      ".config/shell/aliases.sh"
+      ".config/shell/functions"
+      ".config/leader-aliases"
+      ".config/git"
+      ".config/delta"
+      ".config/direnv"
+    ];
+    expected = [ ];
+  };
+  # What sessions are meant to edit stays writable, as the list's closing
+  # comment says: the tmux config and the fzf scripts. Lists what an entry
+  # covers anyway.
+  testSandboxPinsLeaveEditableConfig = {
+    expr = lib.filter pinned [
+      ".config/tmux"
+      ".config/shell/scripts"
+    ];
     expected = [ ];
   };
 }
