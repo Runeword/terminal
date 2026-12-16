@@ -8,20 +8,18 @@
   inputs.lefthook.url = "github:Runeword/lefthook";
   inputs.lefthook.inputs.nixpkgs.follows = "nixpkgs";
 
-  # The two private inputs are fetched over ssh, so nix logs in through the
-  # ssh agent, from a claude-sandbox session too; ci.yml rewrites the address
-  # to https with a GitHub App token. The ref is spelled out because the
-  # session's git shim refuses the ls-remote nix would use to find the default
-  # branch, and shallow=1 skips the history, which a github: input never had.
+  # The private input is fetched over ssh, so nix logs in through the ssh
+  # agent, from a claude-sandbox session too; ci.yml rewrites the address to
+  # https with a GitHub App token. The ref is spelled out because the session's
+  # git shim refuses the ls-remote nix would use to find the default branch,
+  # and shallow=1 skips the history, which a github: input never had.
   inputs.permeance.url = "git+ssh://git@github.com/Runeword/permeance?ref=main&shallow=1";
   inputs.permeance.inputs.nixpkgs.follows = "nixpkgs";
 
-  # The sandbox launchers, which checks/claude-sandbox.nix dry-runs against this
-  # tree's pins, and .github/scripts/macos-sandbox.sh runs on a Mac. A launch
-  # runs the claude flake's own: claude.bash runs that flake from GitHub, and it
-  # is no input here.
-  inputs.claude-sandbox.url = "git+ssh://git@github.com/Runeword/claude-sandbox?ref=main&shallow=1";
-  inputs.claude-sandbox.inputs.nixpkgs.follows = "nixpkgs";
+  # claude-sandbox is no input: a launch runs the claude flake (claude.bash runs
+  # it from GitHub, and it is no input either), which brings its own pin of the
+  # sandbox launchers. This tree only lists what they pin read-only in it,
+  # sources/.claude/sandbox-pins, which lib/tests-unit.nix checks.
 
   # inputs.hello-flake.url = "github:sbellem/hello-flake";
 
@@ -29,9 +27,6 @@
     inputs@{ self, ... }:
     let
       mkPermeance = pkgs: inputs.permeance.lib pkgs;
-
-      # The claude sandbox's launchers and helpers, for pkgs' system.
-      mkClaudeSandbox = pkgs: inputs.claude-sandbox.packages.${pkgs.stdenv.hostPlatform.system};
 
       mkWrappers =
         pkgs: configPath:
@@ -129,11 +124,6 @@
             ) wrappers
             // {
               alacritty = terminal.passthru.tests.smoke;
-              claude-sandbox = import ./checks/claude-sandbox.nix {
-                inherit pkgs;
-                permeance = mkPermeance pkgs;
-                claudeSandbox = mkClaudeSandbox pkgs;
-              };
               unit-tests =
                 let
                   failures = pkgs.lib.runTests unitTests;
