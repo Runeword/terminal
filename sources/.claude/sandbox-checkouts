@@ -1,0 +1,15 @@
+# The checkouts this host runs from git, at a ref rather than from their
+# working tree, which claude-sandbox (github:Runeword/claude-sandbox) keeps out
+# of reach of every session but one started in the checkout, whose .git it
+# locks like any session's: a session that could write a listed checkout's
+# .git could move the branch the host runs next. One per line, ~/ and a path
+# from $HOME or an absolute path, `#` starting a comment. Read at every launch
+# and pinned like sandbox-pins, so it is edited from a plain terminal; a tree
+# without it is refused. lib/tests-unit.nix checks it names the two below.
+#
+# Every claude launch runs this checkout's main branch (claude.bash,
+# __claude_flake), and the pickers, ca and Alt+H run its programs.
+~/claude
+# The openshell chords run this one's (claude.bash, __claude_openshell_flake).
+# A checkout that CLAUDE_FLAKE or OPENSHELL_NIX names instead belongs here too.
+~/openshell-nix
