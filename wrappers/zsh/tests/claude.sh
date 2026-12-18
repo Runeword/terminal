@@ -96,7 +96,7 @@ esac
 checkout_home=$HOME/checkout stub_path=$HOME/stub/bin:$PATH
 mkdir -p "$checkout_home/claude/.git"
 checkout=$(HOME=$checkout_home PATH=$stub_path @zsh@/bin/zsh -f -c "$plain")
-if [ "$checkout" = "CLAUDE_CONFIG_DIR=\$HOME/.claude-2 $HOME/stub/bin/nix run git+file://$checkout_home/claude\\?ref=main -- --resume a\\ b " ]; then
+if [ "$checkout" = "CLAUDE_CONFIG_DIR=\$HOME/.claude-2 $HOME/stub/bin/nix run git+file://$checkout_home/claude\\?ref=refs/heads/main -- --resume a\\ b " ]; then
   ok "with a checkout in ~/claude, a launch runs its main branch"
 else
   fail "with a checkout in ~/claude, a launch hands nix run: $checkout"
@@ -330,7 +330,7 @@ mkdir -p "$TMPDIR/oshome/openshell-nix/.git" "$TMPDIR/nohome"
 oschord='. @zsh@/.config/shell/functions/claude.bash
   __claude_openshell claude-sandbox "-- --name <name> --upload ."'
 case "$(HOME=$TMPDIR/oshome @zsh@/bin/zsh -f -c "$oschord")" in
-  "nix run 'git+file://$TMPDIR/oshome/openshell-nix?ref=main#claude-sandbox' -- --name <name> --upload . ")
+  "nix run 'git+file://$TMPDIR/oshome/openshell-nix?ref=refs/heads/main#claude-sandbox' -- --name <name> --upload . ")
     ok "an openshell chord runs the checkout in ~/openshell-nix, at its main branch"
     ;;
   *) fail "an openshell chord does not run the checkout in ~/openshell-nix at its main branch" ;;
@@ -359,7 +359,7 @@ fi
 # leader.conf, as the chord runs it.
 oscos=$(awk -F '\t' '$1 ~ /^cos *$/ { print $4 }' @zsh@/.config/leader-aliases/leader.conf)
 case "$(HOME=$TMPDIR/oshome @zsh@/bin/zsh -f -c ". @zsh@/.config/shell/functions/claude.bash; $oscos")" in
-  "nix run 'git+file://$TMPDIR/oshome/openshell-nix?ref=main#claude-session' -- --pick ")
+  "nix run 'git+file://$TMPDIR/oshome/openshell-nix?ref=refs/heads/main#claude-session' -- --pick ")
     ok "the OpenShell session chord runs the checkout's claude-session with --pick, which asks for the connections"
     ;;
   *) fail "the OpenShell session chord does not run claude-session with --pick: $oscos" ;;
