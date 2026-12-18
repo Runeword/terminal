@@ -65,8 +65,9 @@ __claude_flake_bin() {
 # - CLAUDE_SANDBOX_ALLOW_GH, _FIREBASE, _JIRA and CLAUDE_SANDBOX_NET_ALLOW: a
 #   credential for this session (claude's own, from a claude/ entry in pass,
 #   which the sandbox launchers read on the host), and its network filter's
-#   extra hosts. They open the command, before anything else: claude-sessions'
-#   backup reads them there (its connectionsOf, packages/sessions/backup.go).
+#   extra hosts. claude-launch hands them on; what claude-sessions' backup
+#   learns of them comes from claude's environment or claude-launch's record,
+#   never from this command.
 # - CLAUDE_SANDBOX=0, CLAUDE_SOURCES_ROOT and CLAUDE_SOURCES_ROOT_IGNORE, as
 #   this shell has them.
 # - __CLAUDE_PLUGINS, a local of the caller's: the plugins to load, exactly;
@@ -83,6 +84,10 @@ __claude_flake_bin() {
 # failed-key). The pane sets that on itself before anything runs, so a window
 # made detached gets it too, and the shell that evals __CLAUDE_CMD keeps its
 # own pane as it is.
+# The line is shared with the claude flake: the zsh-claude topic checks that
+# this builds one exact line, and claude's claude-launcher check runs a copy
+# of it through claude-launch (launcher/test.sh, sent_env and sent_args), so a
+# change to how the line is spelled changes both copies.
 __claude_build_cmd() {
   local nix_bin launch words="" keep="" tmux_bin sh_bin
   if ! nix_bin=$(command -v nix); then
