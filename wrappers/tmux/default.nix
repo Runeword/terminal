@@ -1267,9 +1267,13 @@ let
         # server's PATH, stack.sh hands Alt+Shift+Z's step to it, and the header
         # it makes runs it; without it (tmux-stack-shell), both stay in shell.
         # Every other test passes either way, the shell being whole, so this
-        # one says which way it went.
+        # one says which way it went. The header's exec sh finds a copy of bash
+        # named sh first on the server's PATH: tmux names a pane's program by
+        # its argv[0] on Linux but by the file run on macOS, where the sh on
+        # the PATH, a link to bash, would show as bash.
         engine=$(
-          PATH=${tested}/bin:$PATH
+          bin=$(mktemp -d) && cp "$(command -v bash)" "$bin/sh"
+          PATH=$bin:${tested}/bin:$PATH
           fresh
           tmux start-server \; set -g default-shell "$(command -v sh)" \; new-session -d -s 1 -n w
           tmux run-shell "sh \$PERMEANCE_TREE/.config/tmux/scripts/stack.sh toggle $(tmux display -p -t =1:w '#{pane_id}') '''"
