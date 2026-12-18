@@ -117,18 +117,34 @@ esac
 # A launch runs in a pane, whose environment is the tmux server's, not this
 # shell's: so the command carries a credential opt-in, the network filter's
 # extra hosts, CLAUDE_SANDBOX=0 and a live config tree, as this shell has
-# them, the credentials first, where claude-sessions' backup reads them.
+# them.
 carried='. @zsh@/.config/shell/functions/claude.bash
-  CLAUDE_SANDBOX_ALLOW_GH=1 CLAUDE_SANDBOX_NET_ALLOW="a.example *.b.example" CLAUDE_SANDBOX=0 CLAUDE_SOURCES_ROOT=/live __claude
-  print -r -- "$__CLAUDE_CMD" >"$HOME/stub/cmd"'
+  CLAUDE_SANDBOX_ALLOW_GH=1 CLAUDE_SANDBOX_NET_ALLOW="a.example *.b.example" CLAUDE_SANDBOX=0 CLAUDE_SOURCES_ROOT=/live __claude'
 launched "$carried"
 if handed CLAUDE_SANDBOX_ALLOW_GH=1 "CLAUDE_SANDBOX_NET_ALLOW=a.example *.b.example" CLAUDE_SANDBOX=0 \
   CLAUDE_SOURCES_ROOT=/live "CLAUDE_CONFIG_DIR=$HOME/.claude-1" &&
-  ! grep -q '^CLAUDE_PLUGINS=' "$HOME/stub/out/env" &&
-  case $(cat "$HOME/stub/cmd") in "CLAUDE_SANDBOX_ALLOW_GH=1 CLAUDE_SANDBOX_NET_ALLOW="*) true ;; *) false ;; esac then
-  ok "a launch carries its credential, extra hosts, CLAUDE_SANDBOX=0 and live tree to claude-launch, the credential first"
+  ! grep -q '^CLAUDE_PLUGINS=' "$HOME/stub/out/env"; then
+  ok "a launch carries its credential, extra hosts, CLAUDE_SANDBOX=0 and live tree to claude-launch"
 else
-  fail "a launch does not carry what this shell set to claude-launch: $(cat "$HOME/stub/cmd")"
+  fail "a launch does not carry what this shell set to claude-launch: $(grep '^CLAUDE_' "$HOME/stub/out/env" | tr '\n' ' ')"
+fi
+# The line itself the claude flake runs too: its claude-launcher check
+# (launcher/test.sh, sent_env and sent_args) runs a copy of this very line,
+# for a session in profile 7 with gh, jira, two extra hosts and two plugins,
+# resuming "a b", through claude-launch, which stands where `nix run <flake>
+# --` does here. A change to the line changes both copies.
+sent='. @zsh@/.config/shell/functions/claude.bash
+  __claude_run() { print -r -- "$__CLAUDE_CMD"; }
+  sent() {
+    local __CLAUDE_PLUGINS="nix-mcp memory-gate"
+    CLAUDE_SANDBOX_ALLOW_GH=1 CLAUDE_SANDBOX_ALLOW_JIRA=1 CLAUDE_SANDBOX_NET_ALLOW="a.example *.b.example" __claude 7 --resume "a b"
+  }
+  sent'
+line='CLAUDE_SANDBOX_ALLOW_GH=1 CLAUDE_SANDBOX_ALLOW_JIRA=1 CLAUDE_SANDBOX_NET_ALLOW=a.example\ \*.b.example CLAUDE_CONFIG_DIR=$HOME/.claude-7 CLAUDE_PLUGINS=nix-mcp\ memory-gate '"$launch"' --resume a\ b '
+if [ "$(PATH=$HOME/stub/bin:$PATH @zsh@/bin/zsh -f -c "$sent")" = "$line" ]; then
+  ok "a launch with gh, jira, extra hosts and two plugins is the line the claude flake's claude-launcher check runs"
+else
+  fail "a launch is no longer the line the claude flake's claude-launcher check runs: $(PATH=$HOME/stub/bin:$PATH @zsh@/bin/zsh -f -c "$sent")"
 fi
 
 # The connection picker (leader cc) launches a plain session plus what
