@@ -13,7 +13,10 @@ __CLAUDE_FZF="--reverse --no-separator --keep-right --border none --cycle --heig
 # path of letters, digits and ._/- only) is passed over. A launch is `nix run`
 # of it, and the pickers, ca and Alt+H (.zshrc) run its programs by store
 # path, through __claude_flake_bin. openshell-nix's claude-sandbox picks its
-# sandboxes' claude the same way.
+# sandboxes' claude the same way. The checkout's branch is named in full,
+# refs/heads/main: Nix resolves a short ref=main to a tag of that name first.
+# claude-sandbox keeps the checkout out of every session's reach but its own,
+# whose .git it locks: .claude/sandbox-checkouts lists it.
 __claude_flake() {
   local dir=$HOME/claude
   if [ -n "${CLAUDE_FLAKE:-}" ]; then
@@ -24,7 +27,7 @@ __claude_flake() {
     [!/]* | *[!A-Za-z0-9._/-]*) ;;
     *)
       if [ -e "$dir/.git" ]; then
-        printf '%s' "git+file://$dir?ref=main"
+        printf '%s' "git+file://$dir?ref=refs/heads/main"
         return
       fi
       ;;
@@ -340,10 +343,12 @@ __claude_vm_review() (
 # The openshell-nix flake that the openshell chords run (leader co*): your
 # checkout in ~/openshell-nix where there is one, as its main branch has it,
 # or else GitHub's, as you last pushed it. Nix reads the checkout's main again
-# at each run, and with ?ref=main what is uncommitted there doesn't run; on
-# GitHub it looks for a newer commit at most once an hour, unless --refresh.
-# OPENSHELL_NIX names a checkout elsewhere, which must then be there, at an
-# absolute path that a flake URL takes as it is: letters, digits and ._/- only.
+# at each run, and with ?ref=refs/heads/main, the branch named in full as in
+# __claude_flake, what is uncommitted there doesn't run; on GitHub it looks
+# for a newer commit at most once an hour, unless --refresh. OPENSHELL_NIX
+# names a checkout elsewhere, which must then be there, at an absolute path
+# that a flake URL takes as it is: letters, digits and ._/- only. List such a
+# checkout in .claude/sandbox-checkouts, beside ~/openshell-nix.
 __claude_openshell_flake() {
   local dir=${OPENSHELL_NIX:-$HOME/openshell-nix}
   if [ ! -e "$dir/.git" ]; then
@@ -360,7 +365,7 @@ __claude_openshell_flake() {
       return 1
       ;;
   esac
-  echo "git+file://$dir?ref=main"
+  echo "git+file://$dir?ref=refs/heads/main"
 }
 
 # What an openshell chord (its eval and eval-edit rows) puts on the prompt, so
