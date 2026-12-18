@@ -31,8 +31,13 @@ serve() {
   tmux start-server \; bind -n F12 wait-for -S typed \; "$@"
 }
 
-# sh: the shell those tests open.
-sh=$(command -v sh)
+# sh: the shell those tests open, a copy of bash named sh. tmux names a
+# window's program by its argv[0] on Linux but by the file run on macOS (as
+# longprogram's, below), where the sh on the PATH, a link to bash, would name
+# M-n's new windows bash.
+mkdir "$HOME/shell"
+cp "$(command -v bash)" "$HOME/shell/sh"
+sh=$HOME/shell/sh
 
 # outer ARGS…: the config-less tmux, whose one pane is the client's terminal.
 outer() { @plainTmux@/bin/tmux -L term "$@"; }
