@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -32,17 +33,20 @@ func newRanking(panes ...*pane) ranking {
 
 func TestParseQuery(t *testing.T) {
 	tests := []struct {
-		raw, finished, partial string
+		raw, finished, partial, embedded string
 	}{
-		{"openshell launch me", "openshell launch", "me"},
-		{"openshell launch ", "openshell launch", ""},
-		{"Launch-Menu", "launch", "menu"},
-		{"", "", ""},
+		{"openshell launch me", "openshell launch", "me", "openshell launch me"},
+		{"openshell launch ", "openshell launch", "", "openshell launch"},
+		{"Launch-Menu", "launch", "menu", "launch menu"},
+		{"opensh", "", "opensh", "opensh"},
+		{"", "", "", ""},
 	}
 	for _, tt := range tests {
 		q := parseQuery(tt.raw)
-		if q.semanticText() != tt.finished || q.partial != tt.partial {
-			t.Errorf("parseQuery(%q) = finished %q, partial %q; want %q, %q", tt.raw, q.semanticText(), q.partial, tt.finished, tt.partial)
+		finished := strings.Join(q.finished, " ")
+		if finished != tt.finished || q.partial != tt.partial || q.semanticText() != tt.embedded {
+			t.Errorf("parseQuery(%q) = finished %q, partial %q, embedded %q; want %q, %q, %q",
+				tt.raw, finished, q.partial, q.semanticText(), tt.finished, tt.partial, tt.embedded)
 		}
 	}
 }
@@ -86,6 +90,38 @@ func TestRankMeaning(t *testing.T) {
 	res := r.rank(parseQuery("words found nowhere "))
 	if res[0].pane.id != "%2" || res[0].chunk != 0 {
 		t.Errorf("lands on %s chunk %d, want %%2 chunk 0", res[0].pane.id, res[0].chunk)
+	}
+}
+
+// A pane with a title or an AI name goes by its card, which they describe,
+// not by a chunk nearer than it; a pane with neither, by the nearer of the
+// two. Here %1's card is farther from the query than %2's, and its chunk
+// nearer than both.
+func TestRankMeaningCardOrChunks(t *testing.T) {
+	tests := []struct {
+		name, title, label, first string
+	}{
+		{"a titled pane goes by its card", "alpha", "", "%2"},
+		{"a pane with an AI name goes by its card", "", "fix-ci", "%2"},
+		{"a pane with neither goes by its output too", "", "", "%1"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			info := paneInfo{
+				id: "%1", session: "1", window: "1", windowName: "zsh", windowLabel: tt.label,
+				title: tt.title, path: "/a", command: "zsh", activity: testNow.Add(-time.Hour),
+			}
+			a := newPane(info, windowLabel(info), "", []string{"one"}, testNow)
+			b := testPane("%2", "beta", "/b", "zsh", []string{"two"}, time.Hour)
+			r := newRanking(a, b)
+			r.qvec = []float32{1, 0, 0}
+			r.vectors[a.cardKey] = []float32{0.6, 0.8, 0}
+			r.vectors[a.chunks[0].key] = []float32{1, 0, 0}
+			r.vectors[b.cardKey] = []float32{0.8, 0.6, 0}
+			if got := ranked(r, "words found nowhere "); got[0] != tt.first {
+				t.Errorf("ranks %v, want %s first", got, tt.first)
+			}
+		})
 	}
 }
 
