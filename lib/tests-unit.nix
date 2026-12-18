@@ -10,14 +10,28 @@
   devShellHelpers,
 }:
 let
-  # The entries of sources/.claude/sandbox-pins, read the way claude-sandbox's
-  # launcher reads them at every launch: `#` starts a comment, the blanks
+  # The entries of a list claude-sandbox's launcher reads from this tree at
+  # every launch, read the way it reads them: `#` starts a comment, the blanks
   # around an entry and one trailing `/` go, and a line left empty is skipped.
-  sandboxPins = lib.filter (entry: entry != "") (
-    map (line: lib.removeSuffix "/" (lib.trim (lib.head (lib.splitString "#" line)))) (
-      lib.splitString "\n" (builtins.readFile ../sources/.claude/sandbox-pins)
-    )
-  );
+  readList =
+    file:
+    lib.filter (entry: entry != "") (
+      map (line: lib.removeSuffix "/" (lib.trim (lib.head (lib.splitString "#" line)))) (
+        lib.splitString "\n" (builtins.readFile file)
+      )
+    );
+  # A path the launcher refuses, as it spells the check: one with an empty, .
+  # or .. component, or whitespace.
+  malformed =
+    path:
+    lib.any (part: lib.hasInfix part "/${path}/") [
+      "//"
+      "/./"
+      "/../"
+    ]
+    || builtins.match ".*[[:space:]].*" path != null;
+  sandboxPins = readList ../sources/.claude/sandbox-pins;
+  sandboxCheckouts = readList ../sources/.claude/sandbox-checkouts;
   # Whether a session finds the path read-only: it is listed, or sits under a
   # listed directory.
   pinned = path: lib.any (entry: path == entry || lib.hasPrefix "${entry}/" path) sandboxPins;
@@ -164,14 +178,7 @@ in
   # test.
   testSandboxPinsExist = {
     expr = lib.filter (
-      entry:
-      lib.any (part: lib.hasInfix part "/${entry}/") [
-        "//"
-        "/./"
-        "/../"
-      ]
-      || builtins.match ".*[[:space:]].*" entry != null
-      || !builtins.pathExists (../sources + "/${entry}")
+      entry: malformed entry || !builtins.pathExists (../sources + "/${entry}")
     ) sandboxPins;
     expected = [ ];
   };
@@ -203,5 +210,37 @@ in
       ".config/shell/scripts"
     ];
     expected = [ ];
+  };
+  # sources/.claude/sandbox-checkouts names the checkouts this host runs from
+  # git at a ref, which claude-sandbox keeps out of reach of every session but
+  # one started in the checkout, and it refuses to launch on an entry that
+  # isn't ~/ and a path or an absolute path, well formed. It names the two
+  # claude.bash runs: ~/claude, every launch's (__claude_flake), and
+  # ~/openshell-nix, the openshell chords' (__claude_openshell_flake). Lists
+  # the entries it would refuse, and the checkouts missing.
+  testSandboxCheckoutsNameWhatTheChordsRun = {
+    expr = {
+      refused = lib.filter (
+        entry:
+        let
+          path =
+            if lib.hasPrefix "~/" entry then
+              lib.removePrefix "~/" entry
+            else if lib.hasPrefix "/" entry then
+              lib.removePrefix "/" entry
+            else
+              "";
+        in
+        malformed path
+      ) sandboxCheckouts;
+      missing = lib.filter (checkout: !lib.elem checkout sandboxCheckouts) [
+        "~/claude"
+        "~/openshell-nix"
+      ];
+    };
+    expected = {
+      refused = [ ];
+      missing = [ ];
+    };
   };
 }
