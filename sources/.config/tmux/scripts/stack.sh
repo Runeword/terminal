@@ -30,10 +30,11 @@
 #                             format (-c), or the session's directory without
 #                             it: M-h passes the pane's, with any # doubled.
 #                             With <command> it runs that command there, as
-#                             the restore of Claude's sessions opens each
-#                             session of a stack after its first, and the
-#                             shell without, as it opens the stack's other
-#                             panes (claude.bash)
+#                             leader cl opens a claude under the shell, and
+#                             the restore of Claude's sessions each session
+#                             of a stack after its first, and the shell
+#                             without, as the restore opens the stack's
+#                             other panes (claude.bash)
 #   add <pane> [<dir> [<command>]]
 #                             open a new pane into the pane's stack
 #   sync <header>             bring a stack in line with its panes: forget the
@@ -60,8 +61,9 @@ set -f
 # shell: tmux set-environment -g TMUX_STACK shell takes a running server back
 # to the shell, and the tests run it so (tmux-stack-shell). A server's steps
 # so all go one way; a header drawing in one when the switch came draws on in
-# it until its stack ends. The shell goes once no server runs it and the
-# restore of Claude's sessions (claude.bash) calls tmux-stack itself.
+# it until its stack ends. The shell goes once no server runs it and
+# claude.bash, whose leader cl and restore of Claude's sessions run this
+# script, calls tmux-stack itself.
 if [ "${TMUX_STACK:-}" != shell ] && command -v tmux-stack >/dev/null 2>&1; then
   exec tmux-stack "$@"
 fi
