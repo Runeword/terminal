@@ -103,9 +103,13 @@ func (s *stepper) unfold(pane, head string) {
 // session right after its window index, as a pane split off there would be, in
 // dir (the session's directory without it) and with that session's
 // environment, and moved to the stacks session in the same call, so that no
-// client shows it there; with cmd, it runs that command there. Without the
-// stacks session up, it starts the session around a stand-in window, closed
-// once the pane is in: a session can't start without a window.
+// client shows it there; with cmd, it runs that command there. The session is
+// renumbered once the window has left (move-window -r), which takes the
+// windows after the index back to their numbers: opening the window moved
+// them one up, and tmux skips renumber-windows for a move-window given -s,
+// which would leave the number the window had empty. Without the stacks
+// session up, it starts the session around a stand-in window, closed once the
+// pane is in: a session can't start without a window.
 func freshArgs(session, index, dir, cmd string, stacksUp bool) []string {
 	next, _ := strconv.Atoi(index)
 	var b batch
@@ -121,6 +125,7 @@ func freshArgs(session, index, dir, cmd string, stacksUp bool) []string {
 	}
 	b.add(nw...)
 	b.add("move-window", "-d", "-s", session+":"+strconv.Itoa(next+1), "-t", "=stacks:")
+	b.add("move-window", "-r", "-t", session)
 	if !stacksUp {
 		b.add("kill-window", "-t", "=stacks:hold")
 	}
