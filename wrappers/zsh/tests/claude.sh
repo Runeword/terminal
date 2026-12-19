@@ -5,9 +5,10 @@
 #
 # claude.bash: what each chord hands `nix run` of the claude flake (whose
 # claude-launch prepares the profile and confines claude, and is tested in
-# the claude repo), the window it opens, which stays open when the launch
-# fails, or the pane chord's own shell, the reviews, the session tools, which
-# run the flake's programs by store path, and ca.
+# the claude repo), the window it opens, or the start chord's stacked pane,
+# which stays open when the launch fails, or the pane chord's own shell, the
+# reviews, the session tools, which run the flake's programs by store path,
+# and ca.
 
 # leader-aliases separates a row's fields with a no-break space.
 sep=$(printf '\302\240')
@@ -259,6 +260,74 @@ for chord in cl ch; do
     fail "the chords in the bundled leader.conf that start with $chord are '$starts', not $chord alone, so $chord does not run as soon as it is typed"
   fi
 done
+
+# The start chord (leader cl) opens its launch in a pane stacked under the
+# shell's, in the shell's window, as M-h opens one: it hands the stack.sh of
+# the tmux server's tree, which the PERMEANCE_TREE of the server's
+# environment names, the below step, the shell's pane, the shell's
+# directory, any # in it doubled for tmux's -c, and the line a pane of its
+# own runs, which keeps that pane open when the launch fails; it opens no
+# window. When that stack.sh opens no pane, or the server names no tree,
+# the launch gets a window, as the other chords' do. A real tmux server,
+# the stand-in nix, whose launch fails here so that its pane stays to be
+# counted, and a stand-in stack.sh that records what it is handed and,
+# unless told not to, opens the pane as a split of the shell's, which
+# focuses it, as stack.sh focuses the pane it opens.
+mkdir -p "$HOME/stack/tree/.config/tmux/scripts" "$HOME/proj#1"
+cat >"$HOME/stack/tree/.config/tmux/scripts/stack.sh" <<'EOF'
+printf '%s\n' "$@" >"$HOME/stack/handed"
+[ -e "$HOME/stack/none" ] || tmux split-window -t "$2" -c "$3" "$4"
+EOF
+# stacked TREE: the start chord typed in the shell of the lone pane of a
+# new tmux server whose environment names TREE (no tree when empty), in
+# $HOME/proj#1. It sets stack_shell to that pane, and stack_panes to each
+# pane's window, then whether it is dead, its status and remain-on-exit,
+# read once the launch's pane is dead, 10 s at most.
+stacked() {
+  rm -rf "$HOME/stub/out" "$HOME/stack/handed" "$HOME/stack/line"
+  @tmux@/bin/tmux -L claude -f /dev/null new-session -d -s s -x 80 -y 24 'sleep 120'
+  if [ -n "$1" ]; then
+    @tmux@/bin/tmux -L claude set-environment -g PERMEANCE_TREE "$1"
+  else
+    @tmux@/bin/tmux -L claude set-environment -gu PERMEANCE_TREE
+  fi
+  stack_shell=$(@tmux@/bin/tmux -L claude display-message -p -t s: '#{pane_id}')
+  (cd "$HOME/proj#1" && TMUX="$socket,0,0" TMUX_PANE=$stack_shell PATH="$HOME/stub/bin:@tmux@/bin:$PATH" \
+    @zsh@/bin/zsh -f -c '. @zsh@/.config/shell/functions/claude.bash
+      __claude_stack fail
+      print -r -- "$__CLAUDE_PANE_CMD" >"$HOME/stack/line"') 2>>"$TMPDIR/stack.err"
+  for _ in $(seq 100); do
+    stack_panes=$(@tmux@/bin/tmux -L claude list-panes -a -F '#{window_index}:#{pane_dead}:#{pane_dead_status}:#{remain-on-exit}' | sort | tr '\n' ' ')
+    case $stack_panes in *:1:3:failed-key*) break ;; esac
+    sleep 0.1
+  done
+  @tmux@/bin/tmux -L claude kill-server
+}
+stacked "$HOME/stack/tree"
+stack_handed=$(printf '%s\n' below "$stack_shell" "$HOME/proj##1" "$(cat "$HOME/stack/line" 2>/dev/null)")
+if [ "$stack_panes" = '0:0::off 0:1:3:failed-key ' ] && [ "$(cat "$HOME/stack/handed" 2>/dev/null)" = "$stack_handed" ] &&
+  handed "CLAUDE_CONFIG_DIR=$HOME/.claude-1"; then
+  ok "the start chord opens its launch in a pane stacked under the shell's, through the stack.sh of the tmux server's tree, in the shell's directory, any # doubled, and opens no window"
+else
+  fail "the start chord left the panes '$stack_panes' and handed stack.sh '$(tr '\n' '|' <"$HOME/stack/handed" 2>/dev/null)': $(cat "$TMPDIR/stack.err")"
+fi
+touch "$HOME/stack/none"
+stacked "$HOME/stack/tree"
+rm "$HOME/stack/none"
+stack_none=$stack_panes stack_asked=$(head -n 1 "$HOME/stack/handed" 2>/dev/null)
+stacked ""
+if [ "$stack_none" = '0:0::off 1:1:3:failed-key ' ] && [ "$stack_asked" = below ] &&
+  [ "$stack_panes" = '0:0::off 1:1:3:failed-key ' ] && [ ! -e "$HOME/stack/handed" ]; then
+  ok "the start chord opens its launch in a window when the stack.sh of the tmux server's tree opens no pane, or the server names no tree"
+else
+  fail "the start chord left the panes '$stack_none' when stack.sh opened none (it was asked '$stack_asked'), and '$stack_panes' when the server named no tree: $(cat "$TMPDIR/stack.err")"
+fi
+if @leaderAliases@/bin/leader-aliases @zsh@/.config/leader-aliases/leader.conf |
+  awk -F "$sep" '$1 ~ /^cl +$/ && $5 == "__claude_stack" && $6 == "run" { found = 1 } END { exit !found }'; then
+  ok "the bundled leader.conf runs __claude_stack with cl"
+else
+  fail "the bundled leader.conf does not run __claude_stack with cl"
+fi
 
 # The review paid by the API credits (__claude_review) runs claude in
 # this pane, since a tmux window would start without the key, hands it
