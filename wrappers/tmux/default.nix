@@ -1072,6 +1072,29 @@ let
           fail "the layouts M-h took a window through from a lone pane, then in its stack, and the STACKTEST of each new pane were '$steps', expected '$expected'"
         fi
 
+        # M-h's new pane opens folded in a window of its own, opened right
+        # after the stack's window, which moves the windows after it one
+        # number up, and then moved to the stacks session: the windows of the
+        # session keep their numbers, with no gap where that window was, from
+        # a lone pane in the first of three windows, then from its stack.
+        numbers=$(
+          PATH=${tested}/bin:$PATH
+          fresh
+          tmux start-server \; set -g default-shell "$(command -v sh)" \; new-session -d -s 1 -n a \; \
+            new-window -d -t =1: -n b \; new-window -d -t =1: -n c
+          for _ in lone stack; do
+            tmux run-shell "sh \$PERMEANCE_TREE/.config/tmux/scripts/stack.sh below $(tmux display -p -t =1:a '#{pane_id}')"
+            tmux list-windows -t =1 -F '#I#W' | paste -sd' ' -
+          done
+          tmux kill-server
+        ) || true
+        numbers=$(printf '%s\n' "$numbers" | tr '\n' ';')
+        if [ "$numbers" = '1a 2b 3c;1a 2b 3c;' ]; then
+          ok "M-h in a session's first window keeps the numbers of the windows after it, from a lone pane and from a stack"
+        else
+          fail "M-h in window 1 of a b c, from a lone pane, then from its stack, left the windows '$numbers', expected '1a 2b 3c;1a 2b 3c;'"
+        fi
+
         # The header keeps up with changes that come while it draws. tmux
         # keeps no event that no one waits for, so a header that started its
         # wait only once it had drawn would miss them, as one did on a channel
