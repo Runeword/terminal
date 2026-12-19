@@ -873,8 +873,9 @@ let
 
         # stack.sh below with a directory and a command opens the new pane
         # running that command there, into a stack as M-h opens one, which
-        # is how the restore of Claude's sessions builds a stack again
-        # (claude.bash): a lone pane, a, stacks with b, then c goes into the
+        # is how leader cl opens a claude under the shell and the restore of
+        # Claude's sessions builds a stack again (claude.bash): a lone pane,
+        # a, stacks with b, then c goes into the
         # stack, each command holding quotes, a $ and spaces, and each
         # directory a space. stack.sh is the one the tmux server's
         # environment names, where claude.bash finds it. Then the stack's
