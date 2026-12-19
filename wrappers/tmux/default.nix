@@ -1955,9 +1955,12 @@ let
 
         # Moving a window to another session (C-M-Enter, M-S-<n>) closes up
         # the window numbers of the session it left, as closing a window does:
-        # tmux skips renumber-windows for a move-window given -s. With one
-        # session, C-M-Enter does nothing, and shows nothing over the pane
-        # (send-keys -K prints what a binding's run-shell would show there).
+        # tmux skips renumber-windows for a move-window given -s. M-S-<n> on a
+        # window numbered past session <n>'s last window puts it right after
+        # that window, where tmux would leave the numbers between empty, and
+        # the client follows it there. With one session, C-M-Enter does
+        # nothing, and shows nothing over the pane (send-keys -K prints what a
+        # binding's run-shell would show there).
         moves=$(
           PATH=${tested}/bin:$PATH
           fresh
@@ -1974,13 +1977,18 @@ let
           tmux select-window -t =2:2
           tmux send-keys -K -c "$client" M-S-1 # e, to 1 as its window 2
           tmux list-windows -a -F '#S:#I#W' | tr '\n' ' '
+          tmux new-session -d -s 3 -n f sleep 60
+          tmux select-window -t =1:3
+          tmux send-keys -K -c "$client" M-S-3 # c, window 3, to 3 as its window 2
+          tmux list-windows -a -F '#S:#I#W' | tr '\n' ' '
+          tmux list-clients -F '#S:#I'
           ${pkgs.tmux}/bin/tmux -L outer kill-server
           tmux kill-server
         ) || true
-        if [ "$moves" = "1:1a 1:2c 2:1d 2:2e 2:3b 1:1a 1:2e 1:3c 2:1d 2:2b " ]; then
-          ok "a window moved to another session leaves no gap in the numbers of the one it left; with one session, C-M-Enter does nothing"
+        if [ "$moves" = "1:1a 1:2c 2:1d 2:2e 2:3b 1:1a 1:2e 1:3c 2:1d 2:2b 1:1a 1:2e 2:1d 2:2b 3:1f 3:2c 3:2" ]; then
+          ok "a window moved to another session leaves no gap in the numbers of the one it left, nor, numbered past the last window of the one it goes to, in that one's; with one session, C-M-Enter does nothing"
         else
-          fail "C-M-Enter with one session, then on b of 1 (a b c), then M-S-1 on e of 2 (d e b), left '$moves', expected '1:1a 1:2c 2:1d 2:2e 2:3b 1:1a 1:2e 1:3c 2:1d 2:2b '"
+          fail "C-M-Enter with one session, then on b of 1 (a b c), then M-S-1 on e of 2 (d e b), then M-S-3 on c of 1 (a e c) to 3 (f), left '$moves', expected '1:1a 1:2c 2:1d 2:2e 2:3b 1:1a 1:2e 1:3c 2:1d 2:2b 1:1a 1:2e 2:1d 2:2b 3:1f 3:2c 3:2'"
         fi
 
         # Ctrl+Alt+<n> (C-M-<n>) moves the current pane to window <n>, beside
