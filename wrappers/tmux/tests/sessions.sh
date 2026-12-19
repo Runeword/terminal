@@ -108,11 +108,13 @@ fi
 # (M-w, M-W); carrying a window goes to the end of the session, the window's
 # own session renumbered, or, from a session's last window, marked for the
 # session-closed hook (C-M-Enter, C-M-S-Enter); carrying it under its own
-# number moves the windows there up (-b) when the number is taken (M-S-<n>);
-# opening a session there moves the numbered sessions from that number on
-# one number up first, each to a stand-in name, then to its new number, when
-# a session has the number, and the client goes to it (M-n): to 2 among
-# 1 2 3, to 4 after the last, then to 2 among 1 3, a gap, where nothing moves.
+# number moves the windows there up (-b) when the number is taken, and
+# renumbers the session it goes to, where a number past its last window would
+# leave a gap (M-S-<n>); opening a session there moves the numbered sessions
+# from that number on one number up first, each to a stand-in name, then to
+# its new number, when a session has the number, and the client goes to it
+# (M-n): to 2 among 1 2 3, to 4 after the last, then to 2 among 1 3, a gap,
+# where nothing moves.
 commands=$(
   serve 1 2 3
   tmux new-window -d -t =2: 'sleep 600'
@@ -145,8 +147,8 @@ switch-client -t '=3' ; kill-session -t '=1'
 switch-client -t '=1' ; kill-session -t '=2'
 switch-client -t '=3' ; move-window -s @w -t '=3:' ; move-window -r -t '$s'
 set -g @session_moved '1' ; switch-client -t '=2' ; move-window -s @w -t '=2:'
-switch-client -t '=1' ; move-window -s @w -b -t '=1:1' ; move-window -r -t '$s'
-switch-client -t '=1' ; move-window -s @w -t '=1:2' ; move-window -r -t '$s'
+switch-client -t '=1' ; move-window -s @w -b -t '=1:1' ; move-window -r -t '=1' ; move-window -r -t '$s'
+switch-client -t '=1' ; move-window -s @w -t '=1:2' ; move-window -r -t '=1' ; move-window -r -t '$s'
 rename-session -t '=2' '__tmux_shift_2' ; rename-session -t '=3' '__tmux_shift_3' ; rename-session -t '=__tmux_shift_2' '3' ; rename-session -t '=__tmux_shift_3' '4' ; new-session -d -s '2' ; switch-client -t '=2'
 new-session -d -s '4' ; switch-client -t '=4'
 new-session -d -s '2' ; switch-client -t '=2'
@@ -154,7 +156,7 @@ kill-session -t '=1'
 EOF
 )
 if [ "$commands" = "$expected" ]; then
-  ok "the session keys' commands close a session after going to the previous one, carry a window to the end of a session or under its own number, renumbering the session it leaves, or marking it for the session-closed hook when it was its last, and open a session, moving the sessions from its number on one number up when one has it"
+  ok "the session keys' commands close a session after going to the previous one, carry a window to the end of a session or under its own number, renumbering the session it leaves, and the one it goes to under its own number, or marking it for the session-closed hook when it was its last, and open a session, moving the sessions from its number on one number up when one has it"
 else
   fail "the session keys' commands were
 $commands
