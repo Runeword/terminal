@@ -163,16 +163,20 @@ place() {
 # window <index>, as a pane split off there would be, in <dir> (the session's
 # directory without it) and with that session's environment, and moved to the
 # stacks session in the same call, so that no client shows it there; with
-# <command>, it runs that command there. add and stack bring it in with
-# swap-pane, as Ctrl+Tab opens a folded pane: split off the pane it opens
-# under, the new pane showed at half that pane's height, then moved up under
-# the header as that pane folded. The call that makes the stacks session
-# closes the lock's fd 9 (lock). Whether it is up comes from the step's look
-# (stack, add), which both callers make first.
+# <command>, it runs that command there. The session is renumbered once the
+# window has left (move-window -r), which takes the windows after <index> back
+# to their numbers: opening the window moved them one up, and tmux skips
+# renumber-windows for a move-window given -s, which would leave the number the
+# window had empty. add and stack bring it in with swap-pane, as Ctrl+Tab
+# opens a folded pane: split off the pane it opens under, the new pane showed
+# at half that pane's height, then moved up under the header as that pane
+# folded. The call that makes the stacks session closes the lock's fd 9
+# (lock). Whether it is up comes from the step's look (stack, add), which both
+# callers make first.
 fresh() {
   fresh_dir=$3 fresh_cmd=$4
   set -- new-window -d -a -t "$1:$2" -P -F '#{pane_id}' ${fresh_dir:+-c "$fresh_dir"} ${fresh_cmd:+"$fresh_cmd"} \; \
-    move-window -d -s "$1:$(($2 + 1))" -t =stacks:
+    move-window -d -s "$1:$(($2 + 1))" -t =stacks: \; move-window -r -t "$1"
   if [ "$stacks_up" ]; then
     new=$(tmux "$@")
   else
