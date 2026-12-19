@@ -211,10 +211,12 @@ fi
 # key, then the windows, * on the client's. And the window moved flashes: the
 # client draws its name bold, then plain once @wflash goes, a quarter of a
 # second on. Ctrl+Shift+0's is read, once the flash of the key before it is
-# over, from what the client writes to its terminal, recorded as it goes
-# (pipe-pane), as a flash this short can be over before any capture of the
-# screen: each time it draws the moved window, b when in bold and - when not,
-# those in a row alike as one.
+# over (@wflash goes then, and not before: the keys come less than a quarter
+# of a second apart, and each one's timer ends only its own flash, as the
+# test after this one checks), from what the client writes to its terminal,
+# recorded as it goes (pipe-pane), as a flash this short can be over before
+# any capture of the screen: each time it draws the moved window, b when in
+# bold and - when not, those in a row alike as one.
 moved=$(
   serve new-session -d -s 1 -n a sleep 60 \; new-window -d -t =1: -n b sleep 60 \; \
     new-window -d -t =1: -n c sleep 60
@@ -242,10 +244,40 @@ if [ "$moved" = "$expected" ]; then
 else
   # The bytes the client drew up to each 3 a, ESC shown as ^[: they tell a
   # bold sent in another form from no bold sent, as when its redraw came after
-  # the quarter second. On macOS CI the flash went missing (flash -).
+  # the quarter second. On macOS CI the flash went missing (flash -) while the
+  # timer of a key before Ctrl+Shift+0 could still end it.
   echo '  what the client drew up to each 3 a:'
   cat -v "$HOME/drawn" | grep -o '.\{0,60\}3 a' | sed 's/^/    /' || true
   fail "Ctrl+Shift+1 at the start, Ctrl+Shift+3 twice, Ctrl+Shift+2 and Ctrl+Shift+0 on a, b, c, then how the moved window was drawn, left '$moved', expected '$expected'"
+fi
+
+# A Ctrl+Shift+<n> pressed less than a quarter of a second after the one
+# before keeps its flash for its whole quarter second: the timer of the one
+# before ends only its own flash, which the later key has replaced. When it
+# ended whichever flash was on, the later key's ended early, and on macOS CI
+# before the client had drawn it (flash - above). Ctrl+Shift+2 and
+# Ctrl+Shift+0 are typed together, so that both their timers are due once
+# both keys have run, Ctrl+Shift+2's first, and each change tmux makes to
+# @wflash is logged as it comes (after-set-option): set by each key, then
+# unset once, by Ctrl+Shift+0's timer, once its flash is over. The wait after
+# @wflash goes lets any timer left due add its unset to the log.
+overlapped=$(
+  serve new-session -d -s 1 -n a sleep 60 \; new-window -d -t =1: -n b sleep 60 \; \
+    new-window -d -t =1: -n c sleep 60 \; \
+    set-hook -g after-set-option 'if -F "#{==:#{hook_argument_0},@wflash}" { set -gaF @wlog "#{?@wflash,set,unset};" }'
+  attach 1
+  press '\033[50;6u\033[48;6u'
+  printf '%s|' "$(layout)"
+  until_ '' tmux show -gqv @wflash >/dev/null
+  sleep 0.5
+  tmux show -gqv @wlog
+  finish
+) || true
+expected='1:1b 1:2c 1:3a*|set;set;unset;'
+if [ "$overlapped" = "$expected" ]; then
+  ok "a Ctrl+Shift+<n> pressed within a quarter of a second of the one before keeps its flash for its whole quarter second: the one before's timer ends only its own flash"
+else
+  fail "Ctrl+Shift+2 and Ctrl+Shift+0 typed together on a of a, b, c left the windows and the changes to @wflash '$overlapped', expected '$expected'"
 fi
 
 # M-t opens a window right after the current one, in the directory of the
