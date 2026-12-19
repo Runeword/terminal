@@ -49,20 +49,21 @@ __claude_flake_bin() {
 }
 
 # The terminal's part of a claude launch: which profile (the instance), which
-# plugins and credentials, and which window. The launch itself is claude-launch,
-# which `nix run` of the claude flake starts (its launcher/claude-launch.bash),
-# in the window it opens: it prepares the profile, drops what a session planted
+# plugins and credentials, and which pane: a window of its own, or one stacked
+# under the shell's (leader cl). The launch itself is claude-launch, which
+# `nix run` of the claude flake starts (its launcher/claude-launch.bash), in
+# the pane it opens: it prepares the profile, drops what a session planted
 # there and in the project, loads the plugins and their secrets, takes the
 # open-session lock claude-sessions reads, and runs claude under claude-sandbox
 # (Linux), claude-macos (a macOS session holding a credential) or claude-vm,
 # failing closed. Every argument is claude's; how to start it goes in its
-# environment, which a `tmux new-window` pane takes from the tmux server, not
-# from this shell, so __claude_build_cmd spells each part out in the command,
-# and nix hands it on.
+# environment, which a pane tmux makes, a window's or a stack's, takes from the
+# tmux server, not from this shell, so __claude_build_cmd spells each part out
+# in the command, and nix hands it on.
 
 # Build __CLAUDE_CMD, the launch for this shell to eval, and __CLAUDE_PANE_CMD,
-# the same for a new tmux window, from __claude_instance, __claude_args and what
-# the caller set:
+# the same for a tmux pane of its own, from __claude_instance, __claude_args and
+# what the caller set:
 # - CLAUDE_SANDBOX_ALLOW_GH, _FIREBASE, _JIRA and CLAUDE_SANDBOX_NET_ALLOW: a
 #   credential for this session (claude's own, from a claude/ entry in pass,
 #   which the sandbox launchers read on the host), and its network filter's
@@ -83,8 +84,8 @@ __claude_flake_bin() {
 # have) is said in the pane, which tmux would close at once: __CLAUDE_PANE_CMD
 # keeps it open until a key is pressed when the launch fails (remain-on-exit
 # failed-key). The pane sets that on itself before anything runs, so a window
-# made detached gets it too, and the shell that evals __CLAUDE_CMD keeps its
-# own pane as it is.
+# made detached, and a pane made folded into a stack, gets it too, and the shell
+# that evals __CLAUDE_CMD keeps its own pane as it is.
 # The line is shared with the claude flake: the zsh-claude topic checks that
 # this builds one exact line, and claude's claude-launcher check runs a copy
 # of it through claude-launch (launcher/test.sh, sent_env and sent_args), so a
@@ -149,8 +150,40 @@ __claude_init_fzf() {
   __claude_init "$@"
 }
 
+# The tmux server's stack.sh (tmux.conf, Stacked panes), which the
+# PERMEANCE_TREE of its environment names: this shell's own tree holds no tmux
+# scripts in bundled mode. It fails when there is none.
+__claude_stack_sh() {
+  local script
+  script=$(tmux show-environment -g PERMEANCE_TREE 2>/dev/null)
+  script=${script#PERMEANCE_TREE=}/.config/tmux/scripts/stack.sh
+  [ -f "$script" ] || return 1
+  printf '%s\n' "$script"
+}
+
+# Open the launch in a pane stacked under this shell's, as M-h opens one
+# (stack.sh below): into this pane's stack, under it, or into a new stack with
+# it, the new pane open and focused; in a column Alt+Shift+Z unstacked, split
+# off below. It opens in this shell's directory, any # in it doubled, as tmux
+# expands -c as a format. stack.sh exits 0 whatever it did, so a pane opened
+# when the window's active pane is another one by then. Without this shell's
+# pane, the server's stack.sh or a pane opened, it fails, and __claude_run
+# opens a window instead.
+__claude_stack_pane() {
+  local stack_sh window
+  [ -n "${TMUX_PANE:-}" ] || return 1
+  stack_sh=$(__claude_stack_sh) || return 1
+  window=$(tmux display-message -p -t "$TMUX_PANE" '#{window_id}' 2>/dev/null) || return 1
+  sh "$stack_sh" below "$TMUX_PANE" "${PWD//\#/##}" "$__CLAUDE_PANE_CMD"
+  [ "$(tmux display-message -p -t "$window" '#{pane_id}')" != "$TMUX_PANE" ]
+}
+
+# Run the launch: in a pane of its own in tmux, in a window opened after this
+# one, or, for __claude_stack, in a pane stacked under this shell's; else in
+# this shell, which __claude_here asks for in tmux too.
 __claude_run() {
   if [ "$TMUX" != "" ]; then
+    [ -n "${__CLAUDE_STACK:-}" ] && __claude_stack_pane && return 0
     tmux new-window -a -c "#{pane_current_path}" "$__CLAUDE_PANE_CMD"
   else
     eval "$__CLAUDE_CMD"
@@ -160,6 +193,15 @@ __claude_run() {
 __claude() {
   __claude_init "$@" || return 0
   __claude_run
+}
+
+# __claude in a pane stacked under this one (leader cl), rather than in a
+# window of its own: a local, which __claude_run reads, as it reads
+# __claude_here's empty TMUX. The other chords that start a session still open
+# a window.
+__claude_stack() {
+  local __CLAUDE_STACK=1
+  __claude "$@"
 }
 
 # __claude in the microVM (leader cv): the same session, profile and plugins,
@@ -635,11 +677,7 @@ __claude_sessions_open() {
   local rows=$1 every=${2:-} id instance dir conns net plugins tsession title stack open _
   local stack_sh pane window='' was='' marked=''
   [ -n "$rows" ] || return 0
-  # The tmux server's stack.sh, which the PERMEANCE_TREE of its environment
-  # names: this shell's own tree holds no tmux scripts in bundled mode.
-  stack_sh=$(tmux show-environment -g PERMEANCE_TREE 2>/dev/null)
-  stack_sh=${stack_sh#PERMEANCE_TREE=}/.config/tmux/scripts/stack.sh
-  [ -f "$stack_sh" ] || stack_sh=
+  stack_sh=$(__claude_stack_sh)
   # A row: the session's id, profile, directory, connections, extra hosts of
   # its network filter, plugins and tmux session ("-" for none), then its
   # title, then the stack its pane was in and "open" for the stack's open
