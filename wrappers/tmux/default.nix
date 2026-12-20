@@ -9,6 +9,15 @@ let
   inherit (pkgs) lib;
   config = files.mkConfig "tmux-config" [
     ".config/tmux/tmux.conf"
+    # One file per tool, which tmux.conf sources from beside it.
+    ".config/tmux/tools/copy.conf"
+    ".config/tmux/tools/sessions.conf"
+    ".config/tmux/tools/windows.conf"
+    ".config/tmux/tools/labels.conf"
+    ".config/tmux/tools/stacks.conf"
+    ".config/tmux/tools/titles.conf"
+    ".config/tmux/tools/search.conf"
+    ".config/tmux/tools/status.conf"
     ".config/tmux/scripts/toggle-pane.sh"
     ".config/tmux/scripts/new-window-shift.sh"
     ".config/tmux/scripts/open-url.sh"
@@ -434,10 +443,10 @@ let
 
         # M-S/M-R call save.sh/restore.sh directly. resurrect.tmux only binds prefix
         # keys, unreachable with prefix None, and running it took most of every load.
-        if grep -q '^[[:space:]]*run-shell.*resurrect\.tmux' ${tested}/.config/tmux/tmux.conf; then
-          fail "tmux.conf runs resurrect.tmux at every load"
+        if grep -q '^[[:space:]]*run-shell.*resurrect\.tmux' ${tested}/.config/tmux/tmux.conf ${tested}/.config/tmux/tools/*.conf; then
+          fail "tmux.conf or a tool runs resurrect.tmux at every load"
         else
-          ok "tmux.conf loads without running resurrect.tmux"
+          ok "tmux.conf and the tools load without running resurrect.tmux"
         fi
 
         # allow-passthrough is a pane option; its global default lives in the
@@ -451,15 +460,26 @@ let
           fail "allow-passthrough is '$passthrough', expected 'off'"
         fi
 
-        # The binding of one key, read from its whole table: since tmux 3.7 a
-        # list-keys that matches a single key shows it as a status message
-        # instead of printing it.
+        # What one key does: its binding, read from its whole table (since tmux
+        # 3.7 a list-keys that matches a single key shows it as a status message
+        # instead of printing it), or, for a key that runs a tool's action
+        # (run-shell -C '#{@<action>}', tools/*.conf), the commands the action
+        # holds, which are those the key held itself before the actions.
         binding() {
           fresh
-          ${tested}/bin/tmux start-server \; list-keys -T "$1" \; kill-server 2>/dev/null |
+          bound=$(${tested}/bin/tmux start-server \; list-keys -T "$1" \; kill-server 2>/dev/null |
             while read -r _ _ _ key rest; do
               if [ "$key" = "$2" ]; then printf '%s\n' "$rest"; fi
-            done
+            done)
+          case $bound in
+            'run-shell -C "#{@'*'}"')
+              action=''${bound#'run-shell -C "#{@'}
+              action=''${action%'}"'}
+              fresh
+              ${tested}/bin/tmux start-server \; show -gv "@$action" \; kill-server 2>/dev/null
+              ;;
+            *) printf '%s\n' "$bound" ;;
+          esac
         }
 
         # Every copy goes through scripts/copy-dedent.sh. y, Y, Enter and a
@@ -2639,7 +2659,7 @@ let
         # asks the model again.
         label=$(fresh; ${tested}/bin/tmux start-server \; show -gv status-left \; show -gv @wsession \; show -gv window-status-current-format \; show -gv window-status-format \; show-hooks -g \; kill-server 2>/dev/null)$(binding root M-N)
         case "$label" in
-          *"session_name},10}"*"#{E:@wsession}"*",9}},#{p/#{E:@label_pad}/;s/"*";E:@label_cut}  ,}"*"#I #{?@wlabel,#{@wlabel},#W}"*"#I #{?@wlabel,#{@wlabel},#W}"*"client-session-changed[0] run-shell"*tmux-session-name*"session-window-changed[0] run-shell"*tmux-session-name*"@label_pin"*"tmux-session-name -force"*) ok "the bar shows the session's AI label, with no number before it, and the windows' AI names, refreshed on switches; M-N sets the label" ;;
+          *"session_name},10}"*"#{E:@wsession}"*",9}},#{p/#{E:@label_pad}/;s/"*";E:@label_cut}  ,}"*"#I #{?@wlabel,#{@wlabel},#W}"*"#I #{?@wlabel,#{@wlabel},#W}"*"client-session-changed[30] run-shell"*tmux-session-name*"session-window-changed[30] run-shell"*tmux-session-name*"@label_pin"*"tmux-session-name -force"*) ok "the bar shows the session's AI label, with no number before it, and the windows' AI names, refreshed on switches; M-N sets the label" ;;
           *) fail "status-left / @wsession label / window formats / label hooks / M-N are '$label'" ;;
         esac
 
