@@ -14,7 +14,7 @@ import (
 
 // maxLabel caps a session's label, a short sentence, in characters: the
 // status line shows it between the session numbers and the window list, cut
-// further to the room a client leaves it (tmux.conf's @label_room). The prompt
+// further to the room a client leaves it (tools/status.conf's @label_room). The prompt
 // asks for 48, and models sometimes overshoot by a word or two, which this
 // keeps.
 const maxLabel = 60
