@@ -1,15 +1,16 @@
 // Command tmux-session-name labels a tmux session with a short sentence on
-// what its windows and panes are about, which tmux.conf's status-left shows
+// what its windows and panes are about, which the status bar shows
 // for the current session, after the session numbers, and names each of its
 // windows with one to three words, which the window list shows. A local model,
 // Qwen3.5 2B run by llama.cpp, writes them from each pane's folder, git branch
 // and title, and a window's name from its panes' programs too, never from what
 // is on screen, and only when those change. Nothing leaves the machine.
 //
-// tmux.conf runs it in the background from the client-session-changed and
-// session-window-changed hooks, and M-N runs it with -force after storing what
-// was typed in @label_pin: a typed label sticks, and an empty one asks the
-// model again. It keeps the label's state in session options:
+// tools/labels.conf runs it in the background from the client-session-changed
+// and session-window-changed hooks, and its @labels-set (M-N) runs it with
+// -force after storing what was typed in @label_pin: a typed label sticks,
+// and an empty one asks the model again. It keeps the label's state in
+// session options:
 //
 //	@label      the label the status line shows
 //	@label_pin  a label typed with M-N, which wins over the model's
