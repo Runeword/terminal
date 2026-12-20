@@ -1,5 +1,5 @@
 #!/bin/sh
-# C-Enter in copy mode (tmux.conf) runs this to open the link under the cursor
+# C-Enter in copy mode (tools/copy.conf) runs this to open the link under the cursor
 # in the browser; copy mode stays as it was. It gets the pane, and the client
 # that pressed the key, which is told when the cursor is on no link.
 #
