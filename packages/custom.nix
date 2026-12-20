@@ -36,7 +36,7 @@
   # model (Qwen3.5 2B through llama.cpp, both pinned in its default.nix) from
   # each pane's program, folder, git branch and title; the status line shows
   # the current session's label after the session numbers
-  # (sources/.config/tmux/tmux.conf, whose hooks and M-N run it, by bare
+  # (sources/.config/tmux/tools/labels.conf, whose hooks and action run it, by bare
   # name). The tmux wrapper puts it on its server's PATH itself
   # (wrappers/tmux, helpers); here it is on the terminal's too, which hands it
   # to a tmux server started before the rebuild that brought it (tmux
