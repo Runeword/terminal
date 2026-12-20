@@ -262,37 +262,34 @@ for chord in cl ch; do
 done
 
 # The start chord (leader cl) opens its launch in a pane stacked under the
-# shell's, in the shell's window, as M-h opens one: it hands the stack.sh of
-# the tmux server's tree, which the PERMEANCE_TREE of the server's
-# environment names, the below step, the shell's pane, the shell's
+# shell's, in the shell's window, as M-h opens one: it hands tmux-stack, the
+# steps of the stacked panes, which the tmux wrapper puts on its server's
+# PATH and so on its panes', the below step, the shell's pane, the shell's
 # directory, any # in it doubled for tmux's -c, and the line a pane of its
 # own runs, which keeps that pane open when the launch fails; it opens no
-# window. When that stack.sh opens no pane, or the server names no tree,
-# the launch gets a window, as the other chords' do. A real tmux server,
-# the stand-in nix, whose launch fails here so that its pane stays to be
-# counted, and a stand-in stack.sh that records what it is handed and,
+# window. When tmux-stack opens no pane, or the shell's PATH has none, the
+# launch gets a window, as the other chords' do. A real tmux server, the
+# stand-in nix, whose launch fails here so that its pane stays to be
+# counted, and a stand-in tmux-stack that records what it is handed and,
 # unless told not to, opens the pane as a split of the shell's, which
-# focuses it, as stack.sh focuses the pane it opens.
-mkdir -p "$HOME/stack/tree/.config/tmux/scripts" "$HOME/proj#1"
-cat >"$HOME/stack/tree/.config/tmux/scripts/stack.sh" <<'EOF'
+# focuses it, as tmux-stack focuses the pane it opens.
+mkdir -p "$HOME/stack/bin" "$HOME/proj#1"
+cat >"$HOME/stack/bin/tmux-stack" <<'EOF'
+#!/bin/sh
 printf '%s\n' "$@" >"$HOME/stack/handed"
 [ -e "$HOME/stack/none" ] || tmux split-window -t "$2" -c "$3" "$4"
 EOF
-# stacked TREE: the start chord typed in the shell of the lone pane of a
-# new tmux server whose environment names TREE (no tree when empty), in
-# $HOME/proj#1. It sets stack_shell to that pane, and stack_panes to each
-# pane's window, then whether it is dead, its status and remain-on-exit,
-# read once the launch's pane is dead, 10 s at most.
+chmod +x "$HOME/stack/bin/tmux-stack"
+# stacked BIN: the start chord typed in the shell of the lone pane of a
+# new tmux server, in $HOME/proj#1, with BIN first on the shell's PATH (no
+# tmux-stack when empty). It sets stack_shell to that pane, and stack_panes
+# to each pane's window, then whether it is dead, its status and
+# remain-on-exit, read once the launch's pane is dead, 10 s at most.
 stacked() {
   rm -rf "$HOME/stub/out" "$HOME/stack/handed" "$HOME/stack/line"
   @tmux@/bin/tmux -L claude -f /dev/null new-session -d -s s -x 80 -y 24 'sleep 120'
-  if [ -n "$1" ]; then
-    @tmux@/bin/tmux -L claude set-environment -g PERMEANCE_TREE "$1"
-  else
-    @tmux@/bin/tmux -L claude set-environment -gu PERMEANCE_TREE
-  fi
   stack_shell=$(@tmux@/bin/tmux -L claude display-message -p -t s: '#{pane_id}')
-  (cd "$HOME/proj#1" && TMUX="$socket,0,0" TMUX_PANE=$stack_shell PATH="$HOME/stub/bin:@tmux@/bin:$PATH" \
+  (cd "$HOME/proj#1" && TMUX="$socket,0,0" TMUX_PANE=$stack_shell PATH="${1:+$1:}$HOME/stub/bin:@tmux@/bin:$PATH" \
     @zsh@/bin/zsh -f -c '. @zsh@/.config/shell/functions/claude.bash
       __claude_stack fail
       print -r -- "$__CLAUDE_PANE_CMD" >"$HOME/stack/line"') 2>>"$TMPDIR/stack.err"
@@ -303,24 +300,24 @@ stacked() {
   done
   @tmux@/bin/tmux -L claude kill-server
 }
-stacked "$HOME/stack/tree"
+stacked "$HOME/stack/bin"
 stack_handed=$(printf '%s\n' below "$stack_shell" "$HOME/proj##1" "$(cat "$HOME/stack/line" 2>/dev/null)")
 if [ "$stack_panes" = '0:0::off 0:1:3:failed-key ' ] && [ "$(cat "$HOME/stack/handed" 2>/dev/null)" = "$stack_handed" ] &&
   handed "CLAUDE_CONFIG_DIR=$HOME/.claude-1"; then
-  ok "the start chord opens its launch in a pane stacked under the shell's, through the stack.sh of the tmux server's tree, in the shell's directory, any # doubled, and opens no window"
+  ok "the start chord opens its launch in a pane stacked under the shell's, through tmux-stack, in the shell's directory, any # doubled, and opens no window"
 else
-  fail "the start chord left the panes '$stack_panes' and handed stack.sh '$(tr '\n' '|' <"$HOME/stack/handed" 2>/dev/null)': $(cat "$TMPDIR/stack.err")"
+  fail "the start chord left the panes '$stack_panes' and handed tmux-stack '$(tr '\n' '|' <"$HOME/stack/handed" 2>/dev/null)': $(cat "$TMPDIR/stack.err")"
 fi
 touch "$HOME/stack/none"
-stacked "$HOME/stack/tree"
+stacked "$HOME/stack/bin"
 rm "$HOME/stack/none"
 stack_none=$stack_panes stack_asked=$(head -n 1 "$HOME/stack/handed" 2>/dev/null)
 stacked ""
 if [ "$stack_none" = '0:0::off 1:1:3:failed-key ' ] && [ "$stack_asked" = below ] &&
   [ "$stack_panes" = '0:0::off 1:1:3:failed-key ' ] && [ ! -e "$HOME/stack/handed" ]; then
-  ok "the start chord opens its launch in a window when the stack.sh of the tmux server's tree opens no pane, or the server names no tree"
+  ok "the start chord opens its launch in a window when tmux-stack opens no pane, or the shell's PATH has none"
 else
-  fail "the start chord left the panes '$stack_none' when stack.sh opened none (it was asked '$stack_asked'), and '$stack_panes' when the server named no tree: $(cat "$TMPDIR/stack.err")"
+  fail "the start chord left the panes '$stack_none' when tmux-stack opened none (it was asked '$stack_asked'), and '$stack_panes' when the shell's PATH had none: $(cat "$TMPDIR/stack.err")"
 fi
 if @leaderAliases@/bin/leader-aliases @zsh@/.config/leader-aliases/leader.conf |
   awk -F "$sep" '$1 ~ /^cl +$/ && $5 == "__claude_stack" && $6 == "run" { found = 1 } END { exit !found }'; then
@@ -478,7 +475,7 @@ esac
 # session numbers; with no backup to restore it opens no picker. The
 # sessions of a stack come back in a stack: the first in a window of its
 # session, each one after it into the stack, under its open pane, through
-# the stack.sh of the tmux server's tree, as M-h opens a pane, and the
+# tmux-stack, as M-h opens a pane, and the
 # one that was open opens again, as a click on its title opens it. The
 # stack's other panes come back with it, each a shell in its directory,
 # any # in it doubled for tmux's -c, or in the session's without one; one
@@ -493,12 +490,12 @@ esac
 # open and in a directory holding a #, the second in none, then a shell
 # out of a stack; a stand-in fzf records what it reads and the binds
 # and preview it is handed, a stand-in tmux records what it is asked,
-# refuses to make session work again, knows a 120x40 window, numbers the
-# panes it opens, and names a tree whose stand-in stack.sh records what
-# it is asked and opens a pane, and a stand-in renumbering says when it
-# runs. The aliases load first, as in .zshrc, since they expand inside
-# the functions: cd there is __cd, which takes no --.
-mkdir -p "$HOME/restore/bin" "$HOME/restore/run" "$HOME/restore/tree/.config/tmux/scripts" \
+# refuses to make session work again, knows a 120x40 window and numbers
+# the panes it opens, including the renumbering it is asked for, and a
+# stand-in tmux-stack records what it is asked and opens a pane. The
+# aliases load first, as in .zshrc, since they expand inside the
+# functions: cd there is __cd, which takes no --.
+mkdir -p "$HOME/restore/bin" "$HOME/restore/run" "$HOME/restore/stack" \
   "$HOME/proj" "$HOME/proj2" "$HOME/proj3" "$HOME/proj4" "$HOME/proj5" "$HOME/proj6" "$HOME/proj7" \
   "$HOME/proj#8" "$HOME/proj9"
 {
@@ -517,8 +514,9 @@ mkdir -p "$HOME/restore/bin" "$HOME/restore/run" "$HOME/restore/tree/.config/tmu
 printf '#!/bin/sh\ncase $1-$2 in restore-start) [ -e "$HOME/restore/none" ] && exit 1; echo "$3" > "$HOME/restore/dir"; printf "new\\nold\\n" > "$3/backups" ;; restore-picked) [ "$3" = "$(cat "$HOME/restore/dir")" ] && [ "$CLAUDE_SESSIONS_PANES" = 1 ] && cat "$HOME/restore/rows" ;; *) echo "$*" ;; esac\n' \
   >"$HOME/restore/bin/claude-sessions"
 chmod +x "$HOME/restore/bin/claude-sessions"
-printf '{ printf "%%s|" stack.sh "$@"; echo; } >>"$HOME/restore/calls"\nn=$(($(cat "$HOME/restore/n") + 1))\necho "$n" >"$HOME/restore/n"\necho "%%$n" >"$HOME/restore/active"\n' \
-  >"$HOME/restore/tree/.config/tmux/scripts/stack.sh"
+printf '#!/bin/sh\n{ printf "%%s|" tmux-stack "$@"; echo; } >>"$HOME/restore/calls"\nn=$(($(cat "$HOME/restore/n") + 1))\necho "$n" >"$HOME/restore/n"\necho "%%$n" >"$HOME/restore/active"\n' \
+  >"$HOME/restore/stack/tmux-stack"
+chmod +x "$HOME/restore/stack/tmux-stack"
 echo 0 >"$HOME/restore/n"
 restore='. @zsh@/.config/shell/aliases.sh; . @zsh@/.config/shell/functions/cd.sh
   . @zsh@/.config/shell/functions/git.bash; . @zsh@/.config/shell/functions/claude.bash
@@ -527,7 +525,6 @@ restore='. @zsh@/.config/shell/aliases.sh; . @zsh@/.config/shell/functions/cd.sh
   tmux() {
     { printf "%s|" "$@"; echo; } >>"$HOME/restore/calls"
     case $1 in
-      show-environment) echo "PERMEANCE_TREE=$HOME/restore/tree" ;;
       display-message)
         case ${argv[-1]} in
           "#{window_width} #{window_height}") echo "120 40" ;;
@@ -538,7 +535,6 @@ restore='. @zsh@/.config/shell/aliases.sh; . @zsh@/.config/shell/functions/cd.sh
       new-window) opened ;;
     esac
   }
-  __tmux_renumber_sessions() { echo renumber; }
   __claude_sessions_save
   TMUX=x __claude_sessions_restore
   sd=$(<"$HOME/restore/dir") f=$(<"$HOME/restore/fzf")
@@ -557,9 +553,9 @@ restore='. @zsh@/.config/shell/aliases.sh; . @zsh@/.config/shell/functions/cd.sh
   cat "$HOME/restore/calls"'
 size="display-message|-p|#{window_width} #{window_height}|"
 pane="-P|-F|#{pane_id}|"
-case "$(CLAUDE_SANDBOX=0 XDG_RUNTIME_DIR=$HOME/restore/run STUB_PACKAGE=$HOME/restore PATH=$HOME/stub/bin:@jq@/bin:$PATH @zsh@/bin/zsh -f -c "$restore" | tr '\n' '#')" in
-  "backup#claude: resumed A in $HOME/proj#claude: resumed B in $HOME/proj2#claude: resumed C in $HOME/proj3#claude: resumed D in $HOME/proj4#claude: resumed E in $HOME/proj5#claude: resumed F in $HOME/proj6#claude: resumed G in $HOME/proj7#claude: resumed H in $HOME/proj9#renumber#listed new#old#show-environment|-g|PERMEANCE_TREE|#$size#new-session|-d|-s|work|-x|120|-y|40|-c|$HOME/proj|$pane"*" $launch --resume a |#new-window|-d|-t|=work:|-c|$HOME/proj|${pane}CLAUDE_SANDBOX_ALLOW_GH=1 CLAUDE_SANDBOX_ALLOW_JIRA=1 CLAUDE_SANDBOX_NET_ALLOW=x.example CLAUDE_SANDBOX=0 CLAUDE_CONFIG_DIR=\$HOME/.claude-1 CLAUDE_PLUGINS=nix-lsp\\ figma-mcp "*" $launch --resume a |#$size#new-session|-d|-s|gone|-x|120|-y|40|-c|$HOME/proj2|${pane}CLAUDE_SANDBOX=0 CLAUDE_CONFIG_DIR=\$HOME/.claude-1 CLAUDE_PLUGINS='' "*" $launch --resume b |#new-window|-d|-c|$HOME/proj3|${pane}CLAUDE_SANDBOX=0 CLAUDE_CONFIG_DIR=\$HOME/.claude-1 CLAUDE_PLUGINS='' "*" $launch --resume c |#new-window|-d|-c|$HOME/proj4|${pane}CLAUDE_SANDBOX=0 CLAUDE_CONFIG_DIR=\$HOME/.claude-1 CLAUDE_PLUGINS='' "*" $launch --resume d |#$size#new-session|-d|-s|5|-x|120|-y|40|-c|$HOME/proj5|$pane"*" $launch --resume e |#display-message|-p|-t|%5|#{window_id}|#display-message|-p|-t|@5|#{pane_id}|#stack.sh|below|%5|$HOME/proj6|CLAUDE_SANDBOX=0 CLAUDE_CONFIG_DIR=\$HOME/.claude-1 CLAUDE_PLUGINS='' "*" $launch --resume f |#display-message|-p|-t|@5|#{pane_id}|#display-message|-p|-t|@5|#{pane_id}|#stack.sh|below|%6|$HOME/proj7|"*" $launch --resume g |#display-message|-p|-t|@5|#{pane_id}|#display-message|-p|-t|@5|#{pane_id}|#set-option|-w|-t|@5|@stack_to|%6|;|run-shell|-t|@5|-C|#{E:@stack_go}|#$size#new-session|-d|-s|6|-x|120|-y|40|-c|$HOME/proj##8|$pane#display-message|-p|-t|%8|#{window_id}|#display-message|-p|-t|@8|#{pane_id}|#stack.sh|below|%8|$HOME/proj9|"*" $launch --resume h |#display-message|-p|-t|@8|#{pane_id}|#display-message|-p|-t|@8|#{pane_id}|#stack.sh|below|%9|||#display-message|-p|-t|@8|#{pane_id}|#display-message|-p|-t|@8|#{pane_id}|#set-option|-w|-t|@8|@stack_to|%8|;|run-shell|-t|@8|-C|#{E:@stack_go}|#")
-    ok "the session backup's restore picks in one fzf run by claude-sessions restore on a state dir it removes, and resumes each picked session with its connections and plugins, in its directory and tmux session, which it makes again once it is gone, one folded away in a stack in the current session, a stack's sessions in a stack again through the tmux server's stack.sh, with the stack's other panes as shells in their directories, the one that was open opened, and opens no picker with no backup"
+case "$(CLAUDE_SANDBOX=0 XDG_RUNTIME_DIR=$HOME/restore/run STUB_PACKAGE=$HOME/restore PATH=$HOME/restore/stack:$HOME/stub/bin:@jq@/bin:$PATH @zsh@/bin/zsh -f -c "$restore" | tr '\n' '#')" in
+  "backup#claude: resumed A in $HOME/proj#claude: resumed B in $HOME/proj2#claude: resumed C in $HOME/proj3#claude: resumed D in $HOME/proj4#claude: resumed E in $HOME/proj5#claude: resumed F in $HOME/proj6#claude: resumed G in $HOME/proj7#claude: resumed H in $HOME/proj9#listed new#old#$size#new-session|-d|-s|work|-x|120|-y|40|-c|$HOME/proj|$pane"*" $launch --resume a |#new-window|-d|-t|=work:|-c|$HOME/proj|${pane}CLAUDE_SANDBOX_ALLOW_GH=1 CLAUDE_SANDBOX_ALLOW_JIRA=1 CLAUDE_SANDBOX_NET_ALLOW=x.example CLAUDE_SANDBOX=0 CLAUDE_CONFIG_DIR=\$HOME/.claude-1 CLAUDE_PLUGINS=nix-lsp\\ figma-mcp "*" $launch --resume a |#$size#new-session|-d|-s|gone|-x|120|-y|40|-c|$HOME/proj2|${pane}CLAUDE_SANDBOX=0 CLAUDE_CONFIG_DIR=\$HOME/.claude-1 CLAUDE_PLUGINS='' "*" $launch --resume b |#new-window|-d|-c|$HOME/proj3|${pane}CLAUDE_SANDBOX=0 CLAUDE_CONFIG_DIR=\$HOME/.claude-1 CLAUDE_PLUGINS='' "*" $launch --resume c |#new-window|-d|-c|$HOME/proj4|${pane}CLAUDE_SANDBOX=0 CLAUDE_CONFIG_DIR=\$HOME/.claude-1 CLAUDE_PLUGINS='' "*" $launch --resume d |#$size#new-session|-d|-s|5|-x|120|-y|40|-c|$HOME/proj5|$pane"*" $launch --resume e |#display-message|-p|-t|%5|#{window_id}|#display-message|-p|-t|@5|#{pane_id}|#tmux-stack|below|%5|$HOME/proj6|CLAUDE_SANDBOX=0 CLAUDE_CONFIG_DIR=\$HOME/.claude-1 CLAUDE_PLUGINS='' "*" $launch --resume f |#display-message|-p|-t|@5|#{pane_id}|#display-message|-p|-t|@5|#{pane_id}|#tmux-stack|below|%6|$HOME/proj7|"*" $launch --resume g |#display-message|-p|-t|@5|#{pane_id}|#display-message|-p|-t|@5|#{pane_id}|#set-option|-w|-t|@5|@stack_to|%6|;|run-shell|-t|@5|-C|#{E:@stack_go}|#$size#new-session|-d|-s|6|-x|120|-y|40|-c|$HOME/proj##8|$pane#display-message|-p|-t|%8|#{window_id}|#display-message|-p|-t|@8|#{pane_id}|#tmux-stack|below|%8|$HOME/proj9|"*" $launch --resume h |#display-message|-p|-t|@8|#{pane_id}|#display-message|-p|-t|@8|#{pane_id}|#tmux-stack|below|%9|||#display-message|-p|-t|@8|#{pane_id}|#display-message|-p|-t|@8|#{pane_id}|#set-option|-w|-t|@8|@stack_to|%8|;|run-shell|-t|@8|-C|#{E:@stack_go}|#run-shell|-C|#{@sessions-renumber}|#")
+    ok "the session backup's restore picks in one fzf run by claude-sessions restore on a state dir it removes, and resumes each picked session with its connections and plugins, in its directory and tmux session, which it makes again once it is gone, one folded away in a stack in the current session, a stack's sessions in a stack again through tmux-stack, with the stack's other panes as shells in their directories, the one that was open opened, and opens no picker with no backup"
     ;;
   *) fail "the session backup's restore does not pick in one fzf run by claude-sessions restore, or does not resume the sessions picked as they were started, a stack's in a stack with its other panes" ;;
 esac
@@ -580,7 +576,7 @@ esac
 # records what it reads and is handed, then picks the second backup as Enter
 # does, or leaves; a stand-in tmux, as csr's, refuses to make a session it
 # made before.
-mkdir -p "$HOME/whole/bin" "$HOME/whole/run" "$HOME/whole/tree/.config/tmux/scripts" "$HOME/w1" "$HOME/w2" "$HOME/w3"
+mkdir -p "$HOME/whole/bin" "$HOME/whole/run" "$HOME/whole/stack" "$HOME/w1" "$HOME/w2" "$HOME/w3"
 {
   printf 'a\t1\t%s\t-\t-\t-\t7\tA\t-\t-\n' "$HOME/w1"
   printf -- '-\t-\t%s\t-\t-\t-\t7\t-\t-\t-\n' "$HOME/w2"
@@ -590,8 +586,9 @@ mkdir -p "$HOME/whole/bin" "$HOME/whole/run" "$HOME/whole/tree/.config/tmux/scri
 printf '#!/bin/sh\ncase $1-$2 in restore-start) [ -e "$HOME/whole/none" ] && exit 1; echo "$3" > "$HOME/whole/dir"; printf "new\\nold\\n" > "$3/backups" ;; restore-all) [ "$3" = "$(cat "$HOME/whole/dir")" ] && [ "$4" = 1 ] && cat "$HOME/whole/rows" ;; *) echo "$*" ;; esac\n' \
   >"$HOME/whole/bin/claude-sessions"
 chmod +x "$HOME/whole/bin/claude-sessions"
-printf '{ printf "%%s|" stack.sh "$@"; echo; } >>"$HOME/whole/calls"\nn=$(($(cat "$HOME/whole/n") + 1))\necho "$n" >"$HOME/whole/n"\necho "%%$n" >"$HOME/whole/active"\n' \
-  >"$HOME/whole/tree/.config/tmux/scripts/stack.sh"
+printf '#!/bin/sh\n{ printf "%%s|" tmux-stack "$@"; echo; } >>"$HOME/whole/calls"\nn=$(($(cat "$HOME/whole/n") + 1))\necho "$n" >"$HOME/whole/n"\necho "%%$n" >"$HOME/whole/active"\n' \
+  >"$HOME/whole/stack/tmux-stack"
+chmod +x "$HOME/whole/stack/tmux-stack"
 echo 0 >"$HOME/whole/n"
 whole='. @zsh@/.config/shell/aliases.sh; . @zsh@/.config/shell/functions/cd.sh
   . @zsh@/.config/shell/functions/git.bash; . @zsh@/.config/shell/functions/claude.bash
@@ -600,7 +597,6 @@ whole='. @zsh@/.config/shell/aliases.sh; . @zsh@/.config/shell/functions/cd.sh
   tmux() {
     { printf "%s|" "$@"; echo; } >>"$HOME/whole/calls"
     case $1 in
-      show-environment) echo "PERMEANCE_TREE=$HOME/whole/tree" ;;
       display-message)
         case ${argv[-1]} in
           "#{window_width} #{window_height}") echo "120 40" ;;
@@ -611,7 +607,6 @@ whole='. @zsh@/.config/shell/aliases.sh; . @zsh@/.config/shell/functions/cd.sh
       new-window) opened ;;
     esac
   }
-  __tmux_renumber_sessions() { echo renumber; }
   TMUX=x __claude_sessions_restore_all
   sd=$(<"$HOME/whole/dir") f=$(<"$HOME/whole/fzf")
   [[ $sd == "$HOME/whole/run/claude-restore."* && ! -e $sd ]] || echo "state dir $sd"
@@ -628,8 +623,8 @@ whole='. @zsh@/.config/shell/aliases.sh; . @zsh@/.config/shell/functions/cd.sh
   [ -e "$HOME/whole/calls" ] && echo "panes opened once the picker was left"
   for d in $HOME/whole/run/claude-restore.*(N); do echo "left $d"; done
   cat "$HOME/whole/opened"'
-case "$(CLAUDE_SANDBOX=0 XDG_RUNTIME_DIR=$HOME/whole/run STUB_PACKAGE=$HOME/whole PATH=$HOME/stub/bin:@jq@/bin:$PATH @zsh@/bin/zsh -f -c "$whole" | tr '\n' '#')" in
-  "claude: resumed A in $HOME/w1#claude: resumed B in $HOME/w1#renumber#listed new#old#show-environment|-g|PERMEANCE_TREE|#$size#new-session|-d|-s|7|-x|120|-y|40|-c|$HOME/w1|$pane"*" $launch --resume a |#$size#new-session|-d|-s|7|-x|120|-y|40|-c|$HOME/w2|$pane#new-window|-d|-t|=7:|-c|$HOME/w2|$pane#$size#new-session|-d|-s|8|-x|120|-y|40|-c|$HOME/w3|$pane#display-message|-p|-t|%3|#{window_id}|#display-message|-p|-t|@3|#{pane_id}|#stack.sh|below|%3|$HOME/w1|"*" $launch --resume b |#display-message|-p|-t|@3|#{pane_id}|#display-message|-p|-t|@3|#{pane_id}|#set-option|-w|-t|@3|@stack_to|%3|;|run-shell|-t|@3|-C|#{E:@stack_go}|#")
+case "$(CLAUDE_SANDBOX=0 XDG_RUNTIME_DIR=$HOME/whole/run STUB_PACKAGE=$HOME/whole PATH=$HOME/whole/stack:$HOME/stub/bin:@jq@/bin:$PATH @zsh@/bin/zsh -f -c "$whole" | tr '\n' '#')" in
+  "claude: resumed A in $HOME/w1#claude: resumed B in $HOME/w1#listed new#old#$size#new-session|-d|-s|7|-x|120|-y|40|-c|$HOME/w1|$pane"*" $launch --resume a |#$size#new-session|-d|-s|7|-x|120|-y|40|-c|$HOME/w2|$pane#new-window|-d|-t|=7:|-c|$HOME/w2|$pane#$size#new-session|-d|-s|8|-x|120|-y|40|-c|$HOME/w3|$pane#display-message|-p|-t|%3|#{window_id}|#display-message|-p|-t|@3|#{pane_id}|#tmux-stack|below|%3|$HOME/w1|"*" $launch --resume b |#display-message|-p|-t|@3|#{pane_id}|#display-message|-p|-t|@3|#{pane_id}|#set-option|-w|-t|@3|@stack_to|%3|;|run-shell|-t|@3|-C|#{E:@stack_go}|#run-shell|-C|#{@sessions-renumber}|#")
     ok "the whole-backup restore picks a backup in an fzf that marks nothing, run on a state dir it removes, and opens every pane claude-sessions restore all writes for it: its sessions resumed as csr resumes them, and a shell in its directory for each other pane, in a window of its own of its tmux session out of a stack and in its stack in one, the open one opened; leaving the picker opens nothing, and it opens no picker with no backup"
     ;;
   *) fail "the whole-backup restore does not open every pane of the backup picked, claude or not, as it was, or opens some once the picker is left" ;;
