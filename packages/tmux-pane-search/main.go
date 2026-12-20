@@ -1,10 +1,11 @@
 // Command tmux-pane-search finds a tmux pane from a few words typed: its
 // title, its folder, its window's and session's AI names, or what it printed
 // lately, by the words and by what they mean, so that "openshell launch menu"
-// finds the Claude session working on that menu. tmux.conf binds it to
-// Alt+?, in a popup (scripts/pane-search.sh), which reruns the query on
-// every keystroke, shows the panes best first, and lands on the line that
-// matched, in copy mode, as Alt+/ does (scripts/search-panes.sh jump).
+// finds the Claude session working on that menu. tools/search.conf runs it,
+// on Alt+? in tmux.conf, in a popup (scripts/pane-search.sh), which reruns
+// the query on every keystroke, shows the panes best first, and lands on the
+// line that matched, in copy mode, as Alt+/ does (scripts/search-panes.sh
+// jump).
 //
 // A daemon per tmux server keeps everything in memory (serve.go); the first
 // query starts it. The model, mdbr-leaf-ir, runs in it through ONNX Runtime
