@@ -3,7 +3,7 @@
 # passthru.tests entry in ../default.nix gives them, before the check runs
 # this file.
 #
-# The formats the session keys run on (tmux.conf, @session_* under Alt+Tab),
+# The formats the session keys run on (tools/sessions.conf, @session_*),
 # checked without a client, as tmux checks its own formats (its
 # regress/format-strings.sh): each test starts the tmux under test, the
 # wrapper on the bundled tmux.conf, makes the sessions of a case by name, then
