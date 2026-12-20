@@ -1,5 +1,5 @@
 #!/bin/sh
-# Alt+? (tmux.conf) runs this in a popup: the panes, best first for the words
+# Alt+? (tools/search.conf) runs this in a popup: the panes, best first for the words
 # typed, as tmux-pane-search ranks them (packages/tmux-pane-search) by their
 # titles, folders, branches and AI names and what they printed lately, by the
 # words and by what they mean. fzf only shows the rows (--disabled): every
