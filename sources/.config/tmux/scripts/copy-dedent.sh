@@ -1,5 +1,5 @@
 #!/bin/sh
-# Copy mode's copies pipe what they copy through here (tmux.conf). It drops the
+# Copy mode's copies pipe what they copy through here (tools/copy.conf). It drops the
 # indentation every non-blank line shares on screen, such as the two columns
 # Claude Code draws its replies in, and keeps the rest, so a block pastes as it
 # reads. $1 holds the selection's corners, #{selection_start_x},
