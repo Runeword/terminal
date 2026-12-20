@@ -1,10 +1,10 @@
 #!/bin/sh
-# Stacked panes (tmux.conf, Stacked panes): a stack is a column's panes, one
+# Stacked panes (tools/stacks.conf): a stack is a column's panes, one
 # open in the window and the others folded away. tmux keeps every pane of a
 # window on screen, at least a line high, so a folded pane leaves the window:
 # it waits in a window of the stacks session, which the bar and the session
 # keys leave out, and swap-pane brings it back in the open pane's place, which
-# tmux.conf does alone (@stack_go: Ctrl+Tab, a click on a title, M-w). A
+# tools/stacks.conf does alone (@stack_go: Ctrl+Tab, a click on a title, M-w). A
 # header pane above the open one lists the stack's titles, one per line, as
 # many lines as the stack has panes: the open pane's on the middle line, the
 # lower of the two middle ones with an even count (in a stack of two the
@@ -19,7 +19,7 @@
 # Each member names its header in @stack_head. A step fires the event of the
 # header whose stack it changed, @stack<header> (set-hook -E), which that
 # header waits for to draw again (wait-for -E); tmux's hooks wake the headers
-# that a layout or focus change touches (tmux.conf). The steps:
+# that a layout or focus change touches (tools/stacks.conf). The steps:
 #   toggle <pane> <client>    stack the pane's column, or unstack its stack
 #   below <pane> [<dir> [<command>]]
 #                             open a new pane under the pane (M-h): into its
