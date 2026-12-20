@@ -3,7 +3,7 @@
 # in ../default.nix before the check runs this file.
 # SC2016 is off: the single-quoted code is for the zsh under test to expand.
 #
-# hgr, ngr, na, dr, hs and fc (nix.sh).
+# hgr, ngr, na, dr, hs and fc (nix.sh), and nh, which runs nh itself.
 
 # leader-aliases separates a row's fields with a no-break space.
 sep=$(printf '\302\240')
@@ -62,6 +62,17 @@ if @leaderAliases@/bin/leader-aliases @zsh@/.config/leader-aliases/leader.conf |
   ok "na deletes the old home-manager generations, then root's, collects the garbage and refreshes the boot menu"
 else
   fail "na does not delete the old home-manager and NixOS generations, collect the garbage and refresh the boot menu"
+fi
+
+# nh un-roots only the direnv shells and result links older than six
+# months, and only once the plan it prints is confirmed: nh clean's own
+# --keep-since defaults to 0h, which would un-root every one of them,
+# today's included.
+if @leaderAliases@/bin/leader-aliases @zsh@/.config/leader-aliases/leader.conf |
+  awk -F "$sep" '$1 ~ /^nh +$/ && $5 == "nix run nixpkgs#nh -- clean all --keep-since 6months --ask" && $6 == "run" { found = 1 } END { exit !found }'; then
+  ok "nh collects the garbage with nh clean, un-rooting only the direnv shells and result links older than six months, once its plan is confirmed"
+else
+  fail "nh does not run nh clean all with --keep-since 6months and --ask, so it could un-root every direnv shell and result link without asking"
 fi
 
 # dr reloads direnv with nix-direnv's own script where its environment
