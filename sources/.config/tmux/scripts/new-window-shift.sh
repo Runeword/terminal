@@ -1,5 +1,5 @@
 #!/bin/sh
-# M-t (tmux.conf) runs this instead of new-window once the current session has
+# M-t (tools/windows.conf) runs this instead of new-window once the current session has
 # @wmax windows. The window still opens after the current one, and the windows
 # after it shift one place right: the session's last window moves to a new
 # session next to it, numbered after it, and the sessions after it, in the
