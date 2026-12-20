@@ -134,20 +134,55 @@ let
       exit failed
     }
   '';
-  # Makes the frames of the breathing * (tmux.conf, @claude_breath): reads the
-  # palette, one #rrggbb per line with the bar's grey last, and prints the
-  # tmux.conf lines that set them: @breath<n> for the n-th color, @breath0 for
+  # Makes the colors tmux.conf takes from @colors, which tmux can't compute:
+  # reads the palette, one #rrggbb per line with the bar's grey last, and
+  # prints the tmux.conf lines that set them. First the frames of the
+  # breathing * (@claude_breath): @breath<n> for the n-th color, @breath0 for
   # the grey, and @claude_breath, which picks a session's by its @color. Each
   # color has 24 frames, 100 ms each: the color, faded on a cosine to 40% and
-  # back. The smoke test checks tmux.conf's against it.
-  breathFrames = pkgs.writeText "tmux-breath.awk" ''
+  # back. Then @color_muted, the color of the line under the window list but
+  # under the current window, which picks a session's by its @color too, the
+  # grey's for one with none: the color as Alacritty draws dim text, each
+  # channel at 66% (dim, below), with the chroma that leaves cut to half
+  # (chroma), in OKLab, its lightness kept: greyer, not only darker. The smoke
+  # test checks tmux.conf's against it.
+  paletteColors = pkgs.writeText "tmux-palette.awk" ''
     function hex(s,    v, i) {
       v = 0
       s = tolower(s)
       for (i = 1; i <= length(s); i++) v = v * 16 + index("0123456789abcdef", substr(s, i, 1)) - 1
       return v
     }
-    BEGIN { pi = atan2(0, -1); n = 24; lo = 0.4 }
+    # An sRGB channel, 0 to 255, as linear light, 0 to 1; and back, rounded
+    # and kept in range.
+    function linear(v) {
+      v /= 255
+      return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ^ 2.4
+    }
+    function encode(v) {
+      v = v <= 0.0031308 ? 12.92 * v : 1.055 * v ^ (1 / 2.4) - 0.055
+      v = int(v * 255 + 0.5)
+      return v < 0 ? 0 : v > 255 ? 255 : v
+    }
+    function cbrt(v) { return v > 0 ? exp(log(v) / 3) : 0 }
+    # c at dim in each channel, then in OKLab (Björn Ottosson's matrices)
+    # with its a and b, its chroma, at chroma and its L kept.
+    function muted(c,    r, g, b, l, m, s, L, A, B) {
+      r = linear(hex(substr(c, 2, 2)) * dim)
+      g = linear(hex(substr(c, 4, 2)) * dim)
+      b = linear(hex(substr(c, 6, 2)) * dim)
+      l = cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b)
+      m = cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b)
+      s = cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b)
+      L = 0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s
+      A = (1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s) * chroma
+      B = (0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s) * chroma
+      l = (L + 0.3963377774 * A + 0.2158037573 * B) ^ 3
+      m = (L - 0.1055613458 * A - 0.0638541728 * B) ^ 3
+      s = (L - 0.0894841775 * A - 1.2914855480 * B) ^ 3
+      return sprintf("#%02x%02x%02x", encode(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s), encode(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s), encode(-0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s))
+    }
+    BEGIN { pi = atan2(0, -1); n = 24; lo = 0.4; dim = 0.66; chroma = 0.5 }
     { c[NR] = $1 }
     END {
       for (j = 1; j <= NR; j++) {
@@ -162,6 +197,9 @@ let
       chain = "#{E:@breath0}"
       for (j = NR - 1; j >= 1; j--) chain = sprintf("#{?#{==:#{@color},%s},#{E:@breath%d},%s}", c[j], j, chain)
       printf "set -g @claude_breath '%s'\n", chain
+      chain = muted(c[NR])
+      for (j = NR - 1; j >= 1; j--) chain = sprintf("#{?#{==:#{@color},%s},%s,%s}", c[j], muted(c[j]), chain)
+      printf "set -g @color_muted '%s'\n", chain
     }
   '';
   # A test too big for a Nix string, beside the smoke one: tests/<name>.sh, a
@@ -328,7 +366,7 @@ let
     });
     passthru.tests.smoke = permeance.tests.mkSmoke {
       name = "tmux";
-      description = "Verify tmux config loads without errors, uses the zsh wrapper, enables resurrect pane-content capture, turns passthrough off, copies through copy-dedent.sh, one paste buffer per copy without the indentation its lines share on screen, opens the link under the copy-mode cursor on Ctrl+Enter, searches the text of every pane, scrollback and folded panes included, on Alt+/ and goes to the line picked, in copy mode, centred and marked, opens the pane below on Alt+H, in three tmux calls, into a stack unless its column holds panes side by side, from a zoomed pane too, in one step that shows the new pane only where it stays, with its session's environment, in the directory of the pane it is pressed in, goes to the next and previous pane on Ctrl+Tab and Ctrl+Shift+Tab, through a stack's panes in tmux alone, waiting on no lock, as a click on a header's title and M-w/M-W in a stack do, and resizes no pane as it switches, nor takes a working Claude's mark off the bar for a redraw as it folds the Claude away, stacks a column's panes on Alt+Shift+Z, in two tmux calls, the focused one open under a list of the stack's titles, its own on the middle line, the last with two, the previous pane's right above it and the next pane's right under it, so that Ctrl+Tab goes down the list as down a column, each a plain line led by its pane's number in the stack, which a click opens, the border under the list in the focus colour and no empty row at the window's bottom, the folded panes waiting in a session of their own that the session keys leave out, the list drawn again, once, for every change to its stack and for none to another's, those that come while it draws included, each draw one tmux call, a header leaving no wait behind as it ends, and unstacks them again, in two calls too, a header that goes after its stack was taken apart leaving the window's panes as they are, the steps that change a stack taking turns on a lock that one which dies leaves to the others at once, the steps and headers running in Go (tmux-stack) wherever the server's PATH has it, takes none of zsh's default keys but those it means to, reorders windows by dragging their status-bar name, renders sessions sorted-by-number so they can be dragged to reorder too, picks the nearer name when a click on the bar falls between two, keeps M-t's window after the current one in a full session by pushing the session's last window into a new session next to it, moves a window to another session without leaving a gap in the window numbers of the one it left, moves the current pane to window <n> on Ctrl+Alt+<n> as Alacritty sends it, beside that window's active pane, the client following it, a stack's open pane leaving its stack, and with no window <n> to a new window after the last, closes the session numbers up to 1..N even from a session 0, gives each session a color of its own, which a thin line under the window list is drawn in, dimmed but under the current window and the spaces at its ends, shows the current session's AI label three spaces after the session numbers, the window list staying centred as if alone, goes to the next and previous session by number and lands a client whose session closes on the one before it by number, shows each window's AI name of one to three words in place of its program, the names and the session's label made on session and window switches, the label also set with M-N, marks the windows and sessions whose Claude is working, each mark breathing in its session's color, the current window's and your session's too, puts a pane's title back when a Kitty graphics query takes its place, keeping titles where setting them redraws no client and dropping those of the panes that are gone as a new one comes, draws popups on the terminal's background, tells tmux that Alacritty and kitty take synchronized updates, and brings the programs its config starts on its own PATH, from a PATH that has none of them";
+      description = "Verify tmux config loads without errors, uses the zsh wrapper, enables resurrect pane-content capture, turns passthrough off, copies through copy-dedent.sh, one paste buffer per copy without the indentation its lines share on screen, opens the link under the copy-mode cursor on Ctrl+Enter, searches the text of every pane, scrollback and folded panes included, on Alt+/ and goes to the line picked, in copy mode, centred and marked, opens the pane below on Alt+H, in three tmux calls, into a stack unless its column holds panes side by side, from a zoomed pane too, in one step that shows the new pane only where it stays, with its session's environment, in the directory of the pane it is pressed in, goes to the next and previous pane on Ctrl+Tab and Ctrl+Shift+Tab, through a stack's panes in tmux alone, waiting on no lock, as a click on a header's title and M-w/M-W in a stack do, and resizes no pane as it switches, nor takes a working Claude's mark off the bar for a redraw as it folds the Claude away, stacks a column's panes on Alt+Shift+Z, in two tmux calls, the focused one open under a list of the stack's titles, its own on the middle line, the last with two, the previous pane's right above it and the next pane's right under it, so that Ctrl+Tab goes down the list as down a column, each a plain line led by its pane's number in the stack, which a click opens, the border under the list in the focus colour and no empty row at the window's bottom, the folded panes waiting in a session of their own that the session keys leave out, the list drawn again, once, for every change to its stack and for none to another's, those that come while it draws included, each draw one tmux call, a header leaving no wait behind as it ends, and unstacks them again, in two calls too, a header that goes after its stack was taken apart leaving the window's panes as they are, the steps that change a stack taking turns on a lock that one which dies leaves to the others at once, the steps and headers running in Go (tmux-stack) wherever the server's PATH has it, takes none of zsh's default keys but those it means to, reorders windows by dragging their status-bar name, renders sessions sorted-by-number so they can be dragged to reorder too, picks the nearer name when a click on the bar falls between two, keeps M-t's window after the current one in a full session by pushing the session's last window into a new session next to it, moves a window to another session without leaving a gap in the window numbers of the one it left, moves the current pane to window <n> on Ctrl+Alt+<n> as Alacritty sends it, beside that window's active pane, the client following it, a stack's open pane leaving its stack, and with no window <n> to a new window after the last, closes the session numbers up to 1..N even from a session 0, gives each session a color of its own, which a thin line under the window list is drawn in, muted, greyer as well as darker, but under the current window and the spaces at its ends, shows the current session's AI label three spaces after the session numbers, the window list staying centred as if alone, goes to the next and previous session by number and lands a client whose session closes on the one before it by number, shows each window's AI name of one to three words in place of its program, the names and the session's label made on session and window switches, the label also set with M-N, marks the windows and sessions whose Claude is working, each mark breathing in its session's color, the current window's and your session's too, puts a pane's title back when a Kitty graphics query takes its place, keeping titles where setting them redraws no client and dropping those of the panes that are gone as a new one comes, draws popups on the terminal's background, tells tmux that Alacritty and kitty take synchronized updates, and brings the programs its config starts on its own PATH, from a PATH that has none of them";
       script = ''
         # Each $(…) below runs its tmux server in a socket directory of its
         # own (fresh): kill-server returns before the server has exited, and a
@@ -2131,12 +2169,13 @@ let
         # sessions with none or with one @colors lacks (M-r is pressed through
         # an attached client, as M-t is above). The bar's second line draws a
         # thin line under the window list, at full color under the current
-        # window, the spaces at its ends included, and dimmed elsewhere, in the
-        # color of the session the client is on, and in the bar's grey for one
-        # with none; the first line draws that session's AI label, a short
-        # sentence, three spaces after the session numbers (the labels of 1
-        # and 9 are set by hand; the others have none). In the client's 100
-        # columns, beside nine session numbers, 1's label fits left of the
+        # window, the spaces at its ends included, and muted elsewhere
+        # (@color_muted, which the breath test below checks against @colors),
+        # in the color of the session the client is on, and in the bar's grey
+        # for one with none; the first line draws that session's AI label, a
+        # short sentence, three spaces after the session numbers (the labels
+        # of 1 and 9 are set by hand; the others have none). In the client's
+        # 100 columns, beside nine session numbers, 1's label fits left of the
         # centred list, spaces filling the room between the two; 9's
         # doesn't, and the list moves right to make room for it, but no more
         # than the client has: 9's is cut at a word and ends in …, until a
@@ -2180,14 +2219,15 @@ let
           tmux set -t =9: @label 'Reading CI logs of the nightly builds' \; rename-window -t =9: c
           held
           # The bar's two lines, as the client draws them: the colors the
-          # second is drawn in; then under when its line runs under the
-          # window list, the spaces between two windows included, and
+          # second is drawn in at full color; then under when its line runs
+          # under the window list, the spaces between two windows included, and
           # nowhere else (the session numbers start the first line); then
           # thin when it is all ─; then lit and the number of the window over
           # its part at full color, when that part is under the current
           # window: under its text, which the first line draws in white, and
           # under the space at each end of it that the line runs under, so the
-          # parts of two windows side by side meet; and the rest is dimmed;
+          # parts of two windows side by side meet; and the rest is in the
+          # muted color of the client's session, none of it dimmed (SGR 2);
           # then centred when the window list is where it would be
           # centred alone, in the client's 100 columns, or else @ and the
           # column it starts at; then, when the session has a label, left
@@ -2198,7 +2238,7 @@ let
           # and name. Else the columns of each, with a - in each column, or
           # the line itself.
           line() {
-            ${pkgs.tmux}/bin/tmux -L outer -u capture-pane -e -p -S 0 -E 1 | awk -v p="$palette" -v w=100 '
+            ${pkgs.tmux}/bin/tmux -L outer -u capture-pane -e -p -S 0 -E 1 | awk -v p="$palette" -v muted="$(tmux list-clients -F '#{E:@color_muted}')" -v w=100 '
               BEGIN { n = split(p, c, " "); for (i = 1; i <= n; i++) at[c[i]] = i }
               # The columns of s: ch[i], the character (a ━ as =, a ─ as -,
               # a … as ~), fg[i], its 24-bit foreground, and dim[i], 1 when it
@@ -2281,9 +2321,11 @@ let
                 for (i = 1; cs && i <= ce; i++) part = part (i < cs ? " " : "-")
                 for (i = 1; i <= n1; i++) {
                   under = under (c1[i] == " " ? " " : "-")
-                  lit = lit (c1[i] != " " && !d1[i] ? "-" : " ")
+                  # lit at full color, blank in the muted one, ? dimmed.
+                  mute = muted != "" && f1[i] == muted
+                  lit = lit (c1[i] == " " ? " " : d1[i] ? "?" : mute ? " " : "-")
                   if (c1[i] != " " && c1[i] != "-") thin = 0
-                  if (c1[i] != " ") {
+                  if (c1[i] != " " && !mute) {
                     k = (f1[i] in at) ? at[f1[i]] : "-"
                     if (index(seen, k) == 0) seen = seen k
                   }
@@ -2331,7 +2373,7 @@ let
         colors=$(printf '%s\n' "$colors" | tr '\n' '|')
         expected='1:1 2:3 3:2 |1:1 2:3 3:2 4:4 5:5 6:6 7:7 8:8 9:- |1 under thin lit1 centred left [Docs review]|3 under thin lit1 centred []|- under thin lit1 @63 left [Reading CI logs of the nightly…]|1 under thin lit2 centred left [Docs review]|1:1 2:3 3:2 4:5 5:6 6:7 7:8 8:4 |4 under thin lit1 @66 left [Reading CI logs of the nightly builds]|1:1 2:2 3:3 4:5 5:6 6:7 7:8 8:4 |'
         if [ "$colors" = "$expected" ]; then
-          ok "each session gets a color of its own, kept as the sessions renumber, past eight once one frees, and on M-r if it has none; a thin line under the window list, dimmed but under the current window and the spaces at its ends, is drawn in the client's, and its AI label three spaces after the session numbers; the list stays where it is centred alone while the label fits at its left, and moves right, its line with it, as far as a longer label needs and the client has, past which the label is cut at a word"
+          ok "each session gets a color of its own, kept as the sessions renumber, past eight once one frees, and on M-r if it has none; a thin line under the window list, muted but under the current window and the spaces at its ends, is drawn in the client's, and its AI label three spaces after the session numbers; the list stays where it is centred alone while the label fits at its left, and moves right, its line with it, as far as a longer label needs and the client has, past which the label is cut at a word"
         else
           fail "the colors of sessions 1 2 3 after closing 2 and opening 3, then of 9 sessions, the bar's second line on a client on 1, 2 and 9 and on 1's window 2, the colors after closing 4 and that line, and the colors after M-r with 2's unset and 3's not in @colors, are '$colors', expected '$expected'"
         fi
@@ -2754,8 +2796,9 @@ let
         # 100 ms for 3 s, longer than a breath, shows each * in one column,
         # in more than two colors, all frames of its session's color
         # (breathes; else the columns and colors it took). Then the frames
-        # themselves: tmux.conf's are the ones breathFrames makes from
-        # @colors; else the lines to put there.
+        # themselves, and the muted colors of the line under the window list
+        # (the colors test above): tmux.conf's are the ones paletteColors
+        # makes from @colors; else the lines to put there.
         breath=$(
           PATH=${tested}/bin:$PATH
           fresh
@@ -2768,7 +2811,7 @@ let
           tmux -u select-pane -t =1:1 -T '◐ a' \; select-pane -t =1:2 -T '◐ b' \; select-pane -t =2:1 -T '◑ c'
           ${pkgs.tmux}/bin/tmux -L outer -f /dev/null new-session -d -x 100 -y 5 'env -u TMUX tmux -u -T RGB attach -t =1'
           timeout 10 tmux wait-for attached
-          { tmux show -t =1: -v @color; tmux show -t =2: -v @color; } | awk -f ${breathFrames} > "$HOME/frames"
+          { tmux show -t =1: -v @color; tmux show -t =2: -v @color; } | awk -f ${paletteColors} > "$HOME/frames"
           sleep 0.5
           # Each sample: the column and 24-bit foreground of each *, as
           # <column>:<color>, in the bar's order.
@@ -2796,7 +2839,7 @@ let
             sleep 0.1
           done | awk -v frames="$HOME/frames" '
             # The frames of session 1 (want 1) and session 2 (want 2): the
-            # first two lines breathFrames printed.
+            # first two lines paletteColors printed.
             BEGIN {
               for (k = 1; k <= 2 && (getline l < frames) > 0; k++) {
                 sub(/^set -g @breath[0-9]+ .#\{A:/, "", l)
@@ -2829,7 +2872,7 @@ let
               }
               print substr(r, 2)
             }'
-          { tmux show -gv @colors | tr ' ' '\n'; echo '#7a7c9e'; } | awk -f ${breathFrames} > "$HOME/frames"
+          { tmux show -gv @colors | tr ' ' '\n'; echo '#7a7c9e'; } | awk -f ${paletteColors} > "$HOME/frames"
           # Each line is set -g <name> '<value>': the value without its quotes.
           while read -r _ _ name value; do
             value=''${value#?}
@@ -2841,7 +2884,7 @@ let
         if [ "$breath" = "breathes breathes breathes breathes" ]; then
           ok "every * breathes in its session's color, the current window's and your session's too, and none moves"
         else
-          fail "the marks of session 1 (yours), session 2, window 1 (current) and window 2, sampled for 3 s, then the frames, are '$breath', expected 'breathes breathes breathes breathes' (when @colors changes, put the lines printed above in tmux.conf)"
+          fail "the marks of session 1 (yours), session 2, window 1 (current) and window 2, sampled for 3 s, then the lines tmux.conf makes from @colors (frames and muted colors), are '$breath', expected 'breathes breathes breathes breathes' (when @colors or paletteColors changes, put the lines printed above in tmux.conf)"
         fi
 
         # The stand-in titles its pane as the packaged claude does; check that
