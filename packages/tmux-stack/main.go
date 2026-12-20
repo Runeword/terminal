@@ -1,7 +1,7 @@
-// Command tmux-stack does the steps of tmux.conf's stacked panes and draws
-// their headers. A stack is a column's panes, one open in the window and the
-// others folded away into windows of a session of their own, stacks; a header
-// pane above the open one lists the stack's titles. The steps:
+// Command tmux-stack does the steps of the stacked panes (tools/stacks.conf)
+// and draws their headers. A stack is a column's panes, one open in the window
+// and the others folded away into windows of a session of their own, stacks;
+// a header pane above the open one lists the stack's titles. The steps:
 //
 //	tmux-stack toggle <pane> <client>   stack the pane's column, or unstack its
 //	                                     stack (Alt+Shift+Z)
@@ -17,8 +17,8 @@
 // It is sources/.config/tmux/scripts/stack.sh and stack-header.sh in Go,
 // function for function, which run it wherever the tmux server's PATH has it;
 // their comments say why each step does what it does. Its tests replay the
-// tmux calls those scripts made (testdata), and tmux.conf's smoke test runs it
-// against real tmux servers.
+// tmux calls those scripts made (testdata), and the tmux wrapper's smoke test
+// runs it against real tmux servers.
 //
 // It always exits 0 and prints nothing: run-shell shows output or a non-zero
 // exit over the pane.
