@@ -68,7 +68,7 @@ func (t tmuxClient) panes() ([]paneInfo, error) {
 		}
 		secs, _ := strconv.ParseInt(f[11], 10, 64)
 		// A pane that never set a title has tmux's, the host name, which
-		// says nothing of it (tmux.conf's @stack_title_format skips it too).
+		// says nothing of it (tools/stacks.conf's @stack_title_format skips it too).
 		if f[6] == f[14] {
 			f[6] = ""
 		}
