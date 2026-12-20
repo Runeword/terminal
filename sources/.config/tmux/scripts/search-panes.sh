@@ -1,5 +1,5 @@
 #!/bin/sh
-# Alt+/ (tmux.conf) runs this in a popup: a fuzzy search through the text of
+# Alt+/ (tools/search.conf) runs this in a popup: a fuzzy search through the text of
 # every pane, its scrollback included, which goes to the line picked.
 #
 # Each row of the list is a line of a pane, after its window as the status bar
