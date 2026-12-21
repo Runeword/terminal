@@ -14,7 +14,9 @@
 # in a full session, C-M-Enter and M-S-<n> closing up the numbers of the
 # session a window leaves, and Ctrl+Alt+<n>.
 
-PATH=@tmux@/bin:$PATH
+# tmux-tools, which the tools' hooks, popups and keys run, on the PATH of
+# every server the test starts, as the wrapper's launcher puts it there.
+PATH=@tmux@/bin:@tmuxTools@/bin:$PATH
 esc=$(printf '\033')
 
 # Each test's tmux runs on a socket directory of its own: kill-server returns
@@ -313,7 +315,7 @@ fi
 # number on moving one number up, and the client goes to it. From the last
 # session, the new one comes after it; from a session without a number, after
 # the last, in tmux alone while the numbers run 1..N, and through
-# scripts/sessions.sh new with a session 0. Alacritty sends M-n as ESC n.
+# tmux-tools sessions new with a session 0. Alacritty sends M-n as ESC n.
 # Each line is the key, then the windows, * on the client's: a new session's
 # window runs sh, which names it.
 added=$(
@@ -430,12 +432,12 @@ else
 fi
 
 # Alt+Shift+Enter opens a picker of every window of every session but the
-# stacks session (scripts/windows.sh pick) in a popup, a row
+# stacks session (tmux-tools windows pick) in a popup, a row
 # <session><window name> each, the client's under the cursor. The client
 # goes to each window the cursor goes to, in another session too, and stays
 # there once Enter or Escape closes the picker. Alacritty sends
 # Alt+Shift+Enter as CSI-u Enter with Alt+Shift (4). The popup runs in the
-# default shell, the zsh wrapper, which runs the script of tmux's own tree, as
+# default shell, the zsh wrapper, which runs tmux-tools from its PATH, as
 # for real. The keys go to fzf in the popup, not to tmux's bindings, so each
 # step waits for its effect, as press can't. The lines are the picker's rows, its count first, without the
 # gutter, which fzf draws on every row, the cursor's in another colour; then
