@@ -1,0 +1,205 @@
+Each case is a step stack.sh ran against a stand-in tmux: its arguments,
+split by tabs (args); what the stand-in served its look (snapshot, or
+snapshot.<n> for the n-th look; none: the look failed); and the tmux calls
+it made (calls), one per line, each argument followed by a tab, its header
+command written HEADER.
+-- add/args --
+below	%2	/tmp/d
+-- add/snapshot --
+S|%5||0|80|16|0|0|@1|$1|1
+P|%5|0|@1|0|0|80|0||%1 %2 %3|%2
+P|%2|0|@1|4|0|80|0|%5||
+P|%1|1|@9|0|0|80|0|%5||
+P|%3|1|@10|0|0|80|0|%5||
+-- add/calls --
+display	-p	-t	%2	S|#{@stack_head}|#{@stack_members}|#{pane_left}|#{pane_width}|#{pane_height}|#{pane_floating_flag}|#{window_zoomed_flag}|#{window_id}|#{session_id}|#{window_index}	;	list-panes	-a	-F	P|#{pane_id}|#{==:#{session_name},stacks}|#{window_id}|#{pane_top}|#{pane_left}|#{pane_width}|#{pane_floating_flag}|#{@stack_head}|#{@stack_members}|#{@stack_open}	
+new-window	-d	-a	-t	$1:1	-P	-F	#{pane_id}	-c	/tmp/d	;	move-window	-d	-s	$1:2	-t	=stacks:	;	move-window	-r	-t	$1	
+resize-pane	-t	%5	-y	4	;	resize-window	-t	%99	-x	80	-y	15	;	swap-pane	-d	-s	%99	-t	%2	;	set	-p	-t	%99	@stack_head	%5	;	set	-p	-t	%5	@stack_members	%1 %2 %99 %3	;	set	-p	-t	%5	@stack_open	%99	;	select-pane	-t	%99	;	set-hook	-E	@stack%5	
+-- below-side-by-side/args --
+below	%2	/tmp/d
+-- below-side-by-side/snapshot --
+S|||0|40|9|0|0|@1|$1|1
+P|%1|0|@1|0|0|40|0|||
+P|%2|0|@1|10|0|40|0|||
+P|%4|0|@1|0|41|39|0|||
+-- below-side-by-side/calls --
+display	-p	-t	%2	S|#{@stack_head}|#{@stack_members}|#{pane_left}|#{pane_width}|#{pane_height}|#{pane_floating_flag}|#{window_zoomed_flag}|#{window_id}|#{session_id}|#{window_index}	;	list-panes	-a	-F	P|#{pane_id}|#{==:#{session_name},stacks}|#{window_id}|#{pane_top}|#{pane_left}|#{pane_width}|#{pane_floating_flag}|#{@stack_head}|#{@stack_members}|#{@stack_open}	
+split-window	-v	-l	8	-t	%2	-c	/tmp/d	
+-- floating/args --
+toggle	%1	client0
+-- floating/snapshot --
+S|||0|80|10|1|0|@1|$1|1
+P|%1|0|@1|0|0|80|1|||
+-- floating/calls --
+display	-p	-t	%1	S|#{@stack_head}|#{@stack_members}|#{pane_left}|#{pane_width}|#{pane_height}|#{pane_floating_flag}|#{window_zoomed_flag}|#{window_id}|#{session_id}|#{window_index}	;	list-panes	-a	-F	P|#{pane_id}|#{==:#{session_name},stacks}|#{window_id}|#{pane_top}|#{pane_left}|#{pane_width}|#{pane_floating_flag}|#{@stack_head}|#{@stack_members}|#{@stack_open}	
+display-message	-c	client0	A floating pane doesn't stack	
+-- floating-below/args --
+below	%1	
+-- floating-below/snapshot --
+S|||0|80|10|1|0|@1|$1|1
+P|%1|0|@1|0|0|80|1|||
+-- floating-below/calls --
+display	-p	-t	%1	S|#{@stack_head}|#{@stack_members}|#{pane_left}|#{pane_width}|#{pane_height}|#{pane_floating_flag}|#{window_zoomed_flag}|#{window_id}|#{session_id}|#{window_index}	;	list-panes	-a	-F	P|#{pane_id}|#{==:#{session_name},stacks}|#{window_id}|#{pane_top}|#{pane_left}|#{pane_width}|#{pane_floating_flag}|#{@stack_head}|#{@stack_members}|#{@stack_open}	
+split-window	-v	-l	8	-t	%1	
+-- gone/args --
+toggle	%1	
+-- gone/calls --
+display	-p	-t	%1	S|#{@stack_head}|#{@stack_members}|#{pane_left}|#{pane_width}|#{pane_height}|#{pane_floating_flag}|#{window_zoomed_flag}|#{window_id}|#{session_id}|#{window_index}	;	list-panes	-a	-F	P|#{pane_id}|#{==:#{session_name},stacks}|#{window_id}|#{pane_top}|#{pane_left}|#{pane_width}|#{pane_floating_flag}|#{@stack_head}|#{@stack_members}|#{@stack_open}	
+-- lone-below/args --
+below	%1	/tmp/a dir	echo hi
+-- lone-below/snapshot --
+S|||0|80|30|0|0|@1|$1|2
+P|%1|0|@1|0|0|80|0|||
+P|%9|1|@9|0|0|80|0|%7||
+-- lone-below/calls --
+display	-p	-t	%1	S|#{@stack_head}|#{@stack_members}|#{pane_left}|#{pane_width}|#{pane_height}|#{pane_floating_flag}|#{window_zoomed_flag}|#{window_id}|#{session_id}|#{window_index}	;	list-panes	-a	-F	P|#{pane_id}|#{==:#{session_name},stacks}|#{window_id}|#{pane_top}|#{pane_left}|#{pane_width}|#{pane_floating_flag}|#{@stack_head}|#{@stack_members}|#{@stack_open}	
+new-window	-d	-a	-t	$1:2	-P	-F	#{pane_id}	-c	/tmp/a dir	echo hi	;	move-window	-d	-s	$1:3	-t	=stacks:	;	move-window	-r	-t	$1	
+resize-window	-t	%99	-x	80	-y	27	;	split-window	-v	-b	-l	2	-t	%1	HEADER	;	set	-p	-t	@1	@stack_members	%1 %99	;	set	-p	-t	@1	@stack_open	%99	;	set	-w	-t	@1	pane-border-indicators	off	;	set	-Fp	-t	%1	@stack_head	#{P:#{?pane_active,#{pane_id},}}	;	swap-pane	-d	-s	%99	-t	%1	;	set	-Fp	-t	%99	@stack_head	#{P:#{?pane_active,#{pane_id},}}	;	select-pane	-t	%99	
+-- lone-toggle/args --
+toggle	%1	
+-- lone-toggle/snapshot --
+S|||0|80|30|0|0|@1|$1|1
+P|%1|0|@1|0|0|80|0|||
+-- lone-toggle/calls --
+display	-p	-t	%1	S|#{@stack_head}|#{@stack_members}|#{pane_left}|#{pane_width}|#{pane_height}|#{pane_floating_flag}|#{window_zoomed_flag}|#{window_id}|#{session_id}|#{window_index}	;	list-panes	-a	-F	P|#{pane_id}|#{==:#{session_name},stacks}|#{window_id}|#{pane_top}|#{pane_left}|#{pane_width}|#{pane_floating_flag}|#{@stack_head}|#{@stack_members}|#{@stack_open}	
+new-session	-d	-s	stacks	-n	hold	sleep 60	;	new-window	-d	-a	-t	$1:1	-P	-F	#{pane_id}	;	move-window	-d	-s	$1:2	-t	=stacks:	;	move-window	-r	-t	$1	;	kill-window	-t	=stacks:hold	
+resize-window	-t	%99	-x	80	-y	27	;	split-window	-v	-b	-l	2	-t	%1	HEADER	;	set	-p	-t	@1	@stack_members	%1 %99	;	set	-p	-t	@1	@stack_open	%99	;	set	-w	-t	@1	pane-border-indicators	off	;	set	-Fp	-t	%1	@stack_head	#{P:#{?pane_active,#{pane_id},}}	;	swap-pane	-d	-s	%99	-t	%1	;	set	-Fp	-t	%99	@stack_head	#{P:#{?pane_active,#{pane_id},}}	;	select-pane	-t	%99	
+-- stack-column/args --
+toggle	%2	
+-- stack-column/snapshot --
+S|||0|80|9|0|0|@1|$1|1
+P|%1|0|@1|0|0|80|0|||
+P|%2|0|@1|10|0|80|0|||
+P|%3|0|@1|20|0|80|0|||
+-- stack-column/calls --
+display	-p	-t	%2	S|#{@stack_head}|#{@stack_members}|#{pane_left}|#{pane_width}|#{pane_height}|#{pane_floating_flag}|#{window_zoomed_flag}|#{window_id}|#{session_id}|#{window_index}	;	list-panes	-a	-F	P|#{pane_id}|#{==:#{session_name},stacks}|#{window_id}|#{pane_top}|#{pane_left}|#{pane_width}|#{pane_floating_flag}|#{@stack_head}|#{@stack_members}|#{@stack_open}	
+split-window	-v	-b	-l	1	-t	%2	HEADER	;	set	-p	-t	@1	@stack_members	%1 %2 %3	;	set	-p	-t	@1	@stack_open	%2	;	set	-w	-t	@1	pane-border-indicators	off	;	set	-Fp	-t	%1	@stack_head	#{P:#{?pane_active,#{pane_id},}}	;	set	-Fp	-t	%2	@stack_head	#{P:#{?pane_active,#{pane_id},}}	;	set	-Fp	-t	%3	@stack_head	#{P:#{?pane_active,#{pane_id},}}	;	new-session	-d	-s	stacks	-n	hold	sleep 60	;	break-pane	-d	-s	%1	-t	=stacks:	;	break-pane	-d	-s	%3	-t	=stacks:	;	kill-window	-t	=stacks:hold	;	resize-pane	-t	@1	-y	3	;	select-pane	-t	%2	
+-- stack-column-mixed/args --
+toggle	%2	
+-- stack-column-mixed/snapshot --
+S|||0|40|9|0|0|@1|$1|1
+P|%1|0|@1|0|0|40|0|||
+P|%4|0|@1|0|41|39|0|||
+P|%2|0|@1|10|0|40|0|||
+P|%6|0|@1|5|0|40|1|||
+P|%7|0|@1|25|0|40|0|%8||
+P|%8|0|@1|20|0|40|0||%7 %17|%7
+P|%17|1|@9|0|0|40|0|%8||
+-- stack-column-mixed/calls --
+display	-p	-t	%2	S|#{@stack_head}|#{@stack_members}|#{pane_left}|#{pane_width}|#{pane_height}|#{pane_floating_flag}|#{window_zoomed_flag}|#{window_id}|#{session_id}|#{window_index}	;	list-panes	-a	-F	P|#{pane_id}|#{==:#{session_name},stacks}|#{window_id}|#{pane_top}|#{pane_left}|#{pane_width}|#{pane_floating_flag}|#{@stack_head}|#{@stack_members}|#{@stack_open}	
+split-window	-v	-b	-l	1	-t	%2	HEADER	;	set	-p	-t	@1	@stack_members	%1 %2	;	set	-p	-t	@1	@stack_open	%2	;	set	-w	-t	@1	pane-border-indicators	off	;	set	-Fp	-t	%1	@stack_head	#{P:#{?pane_active,#{pane_id},}}	;	set	-Fp	-t	%2	@stack_head	#{P:#{?pane_active,#{pane_id},}}	;	break-pane	-d	-s	%1	-t	=stacks:	;	resize-pane	-t	@1	-y	2	;	select-pane	-t	%2	
+-- stack-column-order/args --
+toggle	%2	
+-- stack-column-order/snapshot --
+S|||0|80|9|0|0|@1|$1|1
+P|%3|0|@1|20|0|80|0|||
+P|%1|0|@1|0|0|80|0|||
+P|%2|0|@1|10|0|80|0|||
+-- stack-column-order/calls --
+display	-p	-t	%2	S|#{@stack_head}|#{@stack_members}|#{pane_left}|#{pane_width}|#{pane_height}|#{pane_floating_flag}|#{window_zoomed_flag}|#{window_id}|#{session_id}|#{window_index}	;	list-panes	-a	-F	P|#{pane_id}|#{==:#{session_name},stacks}|#{window_id}|#{pane_top}|#{pane_left}|#{pane_width}|#{pane_floating_flag}|#{@stack_head}|#{@stack_members}|#{@stack_open}	
+split-window	-v	-b	-l	1	-t	%2	HEADER	;	set	-p	-t	@1	@stack_members	%1 %2 %3	;	set	-p	-t	@1	@stack_open	%2	;	set	-w	-t	@1	pane-border-indicators	off	;	set	-Fp	-t	%1	@stack_head	#{P:#{?pane_active,#{pane_id},}}	;	set	-Fp	-t	%2	@stack_head	#{P:#{?pane_active,#{pane_id},}}	;	set	-Fp	-t	%3	@stack_head	#{P:#{?pane_active,#{pane_id},}}	;	new-session	-d	-s	stacks	-n	hold	sleep 60	;	break-pane	-d	-s	%1	-t	=stacks:	;	break-pane	-d	-s	%3	-t	=stacks:	;	kill-window	-t	=stacks:hold	;	resize-pane	-t	@1	-y	3	;	select-pane	-t	%2	
+-- stack-column-up/args --
+toggle	%2	
+-- stack-column-up/snapshot --
+S|||0|80|9|0|0|@1|$1|1
+P|%1|0|@1|0|0|80|0|||
+P|%2|0|@1|10|0|80|0|||
+P|%3|0|@1|20|0|80|0|||
+P|%9|1|@9|0|0|80|0|%7||
+-- stack-column-up/calls --
+display	-p	-t	%2	S|#{@stack_head}|#{@stack_members}|#{pane_left}|#{pane_width}|#{pane_height}|#{pane_floating_flag}|#{window_zoomed_flag}|#{window_id}|#{session_id}|#{window_index}	;	list-panes	-a	-F	P|#{pane_id}|#{==:#{session_name},stacks}|#{window_id}|#{pane_top}|#{pane_left}|#{pane_width}|#{pane_floating_flag}|#{@stack_head}|#{@stack_members}|#{@stack_open}	
+split-window	-v	-b	-l	1	-t	%2	HEADER	;	set	-p	-t	@1	@stack_members	%1 %2 %3	;	set	-p	-t	@1	@stack_open	%2	;	set	-w	-t	@1	pane-border-indicators	off	;	set	-Fp	-t	%1	@stack_head	#{P:#{?pane_active,#{pane_id},}}	;	set	-Fp	-t	%2	@stack_head	#{P:#{?pane_active,#{pane_id},}}	;	set	-Fp	-t	%3	@stack_head	#{P:#{?pane_active,#{pane_id},}}	;	break-pane	-d	-s	%1	-t	=stacks:	;	break-pane	-d	-s	%3	-t	=stacks:	;	resize-pane	-t	@1	-y	3	;	select-pane	-t	%2	
+-- stale-head/args --
+toggle	%1	
+-- stale-head/snapshot --
+S|%7||0|80|30|0|0|@1|$1|1
+P|%1|0|@1|0|0|80|0|%7||
+-- stale-head/snapshot.2 --
+S|||0|80|30|0|0|@1|$1|1
+P|%1|0|@1|0|0|80|0|||
+-- stale-head/calls --
+display	-p	-t	%1	S|#{@stack_head}|#{@stack_members}|#{pane_left}|#{pane_width}|#{pane_height}|#{pane_floating_flag}|#{window_zoomed_flag}|#{window_id}|#{session_id}|#{window_index}	;	list-panes	-a	-F	P|#{pane_id}|#{==:#{session_name},stacks}|#{window_id}|#{pane_top}|#{pane_left}|#{pane_width}|#{pane_floating_flag}|#{@stack_head}|#{@stack_members}|#{@stack_open}	
+set	-pu	-t	%1	@stack_head	
+display	-p	-t	%1	S|#{@stack_head}|#{@stack_members}|#{pane_left}|#{pane_width}|#{pane_height}|#{pane_floating_flag}|#{window_zoomed_flag}|#{window_id}|#{session_id}|#{window_index}	;	list-panes	-a	-F	P|#{pane_id}|#{==:#{session_name},stacks}|#{window_id}|#{pane_top}|#{pane_left}|#{pane_width}|#{pane_floating_flag}|#{@stack_head}|#{@stack_members}|#{@stack_open}	
+new-session	-d	-s	stacks	-n	hold	sleep 60	;	new-window	-d	-a	-t	$1:1	-P	-F	#{pane_id}	;	move-window	-d	-s	$1:2	-t	=stacks:	;	move-window	-r	-t	$1	;	kill-window	-t	=stacks:hold	
+resize-window	-t	%99	-x	80	-y	27	;	split-window	-v	-b	-l	2	-t	%1	HEADER	;	set	-p	-t	@1	@stack_members	%1 %99	;	set	-p	-t	@1	@stack_open	%99	;	set	-w	-t	@1	pane-border-indicators	off	;	set	-Fp	-t	%1	@stack_head	#{P:#{?pane_active,#{pane_id},}}	;	swap-pane	-d	-s	%99	-t	%1	;	set	-Fp	-t	%99	@stack_head	#{P:#{?pane_active,#{pane_id},}}	;	select-pane	-t	%99	
+-- unstack/args --
+toggle	%2	
+-- unstack/snapshot --
+S|%5||0|80|16|0|0|@1|$1|1
+P|%5|0|@1|0|0|80|0||%1 %2 %3|%2
+P|%2|0|@1|4|0|80|0|%5||
+P|%1|1|@9|0|0|80|0|%5||
+P|%3|1|@10|0|0|80|0|%5||
+-- unstack/calls --
+display	-p	-t	%2	S|#{@stack_head}|#{@stack_members}|#{pane_left}|#{pane_width}|#{pane_height}|#{pane_floating_flag}|#{window_zoomed_flag}|#{window_id}|#{session_id}|#{window_index}	;	list-panes	-a	-F	P|#{pane_id}|#{==:#{session_name},stacks}|#{window_id}|#{pane_top}|#{pane_left}|#{pane_width}|#{pane_floating_flag}|#{@stack_head}|#{@stack_members}|#{@stack_open}	
+join-pane	-d	-b	-v	-l	1	-s	%1	-t	%2	;	join-pane	-d	-v	-l	1	-s	%3	-t	%2	;	set	-pu	-t	%1	@stack_head	;	set	-pu	-t	%2	@stack_head	;	set	-pu	-t	%3	@stack_head	;	set	-wu	-t	@1	pane-border-indicators	;	set	-wu	-t	@1	pane-border-status	;	kill-pane	-t	%5	;	select-layout	-E	-t	%2	;	select-pane	-t	%2	
+-- unstack-dead-member/args --
+toggle	%2	
+-- unstack-dead-member/snapshot --
+S|%5||0|80|16|0|0|@1|$1|1
+P|%5|0|@1|0|0|80|0||%1 %2 %3|%2
+P|%2|0|@1|4|0|80|0|%5||
+P|%1|1|@9|0|0|80|0|%5||
+-- unstack-dead-member/calls --
+display	-p	-t	%2	S|#{@stack_head}|#{@stack_members}|#{pane_left}|#{pane_width}|#{pane_height}|#{pane_floating_flag}|#{window_zoomed_flag}|#{window_id}|#{session_id}|#{window_index}	;	list-panes	-a	-F	P|#{pane_id}|#{==:#{session_name},stacks}|#{window_id}|#{pane_top}|#{pane_left}|#{pane_width}|#{pane_floating_flag}|#{@stack_head}|#{@stack_members}|#{@stack_open}	
+join-pane	-d	-b	-v	-l	1	-s	%1	-t	%2	;	set	-pu	-t	%1	@stack_head	;	set	-pu	-t	%2	@stack_head	;	set	-wu	-t	@1	pane-border-indicators	;	set	-wu	-t	@1	pane-border-status	;	kill-pane	-t	%5	;	select-layout	-E	-t	%2	;	select-pane	-t	%2	
+-- unstack-dead-open/args --
+toggle	%2	
+-- unstack-dead-open/snapshot --
+S|%5||0|80|16|0|0|@1|$1|1
+P|%5|0|@1|0|0|80|0||%1 %2 %3|%4
+P|%2|0|@1|4|0|80|0|%5||
+P|%1|1|@9|0|0|80|0|%5||
+P|%3|1|@10|0|0|80|0|%5||
+-- unstack-dead-open/calls --
+display	-p	-t	%2	S|#{@stack_head}|#{@stack_members}|#{pane_left}|#{pane_width}|#{pane_height}|#{pane_floating_flag}|#{window_zoomed_flag}|#{window_id}|#{session_id}|#{window_index}	;	list-panes	-a	-F	P|#{pane_id}|#{==:#{session_name},stacks}|#{window_id}|#{pane_top}|#{pane_left}|#{pane_width}|#{pane_floating_flag}|#{@stack_head}|#{@stack_members}|#{@stack_open}	
+set	-pu	-t	%1	@stack_head	;	set	-pu	-t	%2	@stack_head	;	set	-pu	-t	%3	@stack_head	;	set	-wu	-t	@1	pane-border-indicators	;	set	-wu	-t	@1	pane-border-status	;	kill-pane	-t	%5	;	select-layout	-E	-t	%4	;	select-pane	-t	%4	
+-- unstack-five/args --
+toggle	%3	
+-- unstack-five/snapshot --
+S|%5||0|80|16|0|0|@1|$1|1
+P|%5|0|@1|0|0|80|0||%1 %2 %3 %4 %6|%3
+P|%3|0|@1|6|0|80|0|%5||
+P|%1|1|@9|0|0|80|0|%5||
+P|%2|1|@10|0|0|80|0|%5||
+P|%4|1|@11|0|0|80|0|%5||
+P|%6|1|@12|0|0|80|0|%5||
+-- unstack-five/calls --
+display	-p	-t	%3	S|#{@stack_head}|#{@stack_members}|#{pane_left}|#{pane_width}|#{pane_height}|#{pane_floating_flag}|#{window_zoomed_flag}|#{window_id}|#{session_id}|#{window_index}	;	list-panes	-a	-F	P|#{pane_id}|#{==:#{session_name},stacks}|#{window_id}|#{pane_top}|#{pane_left}|#{pane_width}|#{pane_floating_flag}|#{@stack_head}|#{@stack_members}|#{@stack_open}	
+join-pane	-d	-b	-v	-l	1	-s	%1	-t	%3	;	join-pane	-d	-b	-v	-l	1	-s	%2	-t	%3	;	join-pane	-d	-v	-l	1	-s	%6	-t	%3	;	join-pane	-d	-v	-l	1	-s	%4	-t	%3	;	set	-pu	-t	%1	@stack_head	;	set	-pu	-t	%2	@stack_head	;	set	-pu	-t	%3	@stack_head	;	set	-pu	-t	%4	@stack_head	;	set	-pu	-t	%6	@stack_head	;	set	-wu	-t	@1	pane-border-indicators	;	set	-wu	-t	@1	pane-border-status	;	kill-pane	-t	%5	;	select-layout	-E	-t	%3	;	select-pane	-t	%3	
+-- unstack-from-header/args --
+toggle	%5	
+-- unstack-from-header/snapshot --
+S||%1 %2 %3|0|80|3|0|0|@1|$1|1
+P|%5|0|@1|0|0|80|0||%1 %2 %3|%2
+P|%2|0|@1|4|0|80|0|%5||
+P|%1|1|@9|0|0|80|0|%5||
+P|%3|1|@10|0|0|80|0|%5||
+-- unstack-from-header/calls --
+display	-p	-t	%5	S|#{@stack_head}|#{@stack_members}|#{pane_left}|#{pane_width}|#{pane_height}|#{pane_floating_flag}|#{window_zoomed_flag}|#{window_id}|#{session_id}|#{window_index}	;	list-panes	-a	-F	P|#{pane_id}|#{==:#{session_name},stacks}|#{window_id}|#{pane_top}|#{pane_left}|#{pane_width}|#{pane_floating_flag}|#{@stack_head}|#{@stack_members}|#{@stack_open}	
+join-pane	-d	-b	-v	-l	1	-s	%1	-t	%2	;	join-pane	-d	-v	-l	1	-s	%3	-t	%2	;	set	-pu	-t	%1	@stack_head	;	set	-pu	-t	%2	@stack_head	;	set	-pu	-t	%3	@stack_head	;	set	-wu	-t	@1	pane-border-indicators	;	set	-wu	-t	@1	pane-border-status	;	kill-pane	-t	%5	;	select-layout	-E	-t	%2	;	select-pane	-t	%2	
+-- unstack-other-header/args --
+toggle	%2	
+-- unstack-other-header/snapshot --
+S|%5||0|80|16|0|0|@1|$1|1
+P|%5|0|@1|0|0|80|0||%1 %2 %3|%2
+P|%2|0|@1|4|0|80|0|%5||
+P|%1|1|@9|0|0|80|0|%5||
+P|%3|1|@10|0|0|80|0|%5||
+P|%8|0|@1|0|81|40|0||%11 %12|%12
+-- unstack-other-header/calls --
+display	-p	-t	%2	S|#{@stack_head}|#{@stack_members}|#{pane_left}|#{pane_width}|#{pane_height}|#{pane_floating_flag}|#{window_zoomed_flag}|#{window_id}|#{session_id}|#{window_index}	;	list-panes	-a	-F	P|#{pane_id}|#{==:#{session_name},stacks}|#{window_id}|#{pane_top}|#{pane_left}|#{pane_width}|#{pane_floating_flag}|#{@stack_head}|#{@stack_members}|#{@stack_open}	
+join-pane	-d	-b	-v	-l	1	-s	%1	-t	%2	;	join-pane	-d	-v	-l	1	-s	%3	-t	%2	;	set	-pu	-t	%1	@stack_head	;	set	-pu	-t	%2	@stack_head	;	set	-pu	-t	%3	@stack_head	;	kill-pane	-t	%5	;	select-layout	-E	-t	%2	;	select-pane	-t	%2	
+-- zoomed/args --
+toggle	%2	
+-- zoomed/snapshot --
+S|||0|80|30|0|1|@1|$1|1
+P|%1|0|@1|0|0|80|0|||
+P|%2|0|@1|10|0|80|0|||
+P|%3|0|@1|20|0|80|0|||
+-- zoomed/calls --
+display	-p	-t	%2	S|#{@stack_head}|#{@stack_members}|#{pane_left}|#{pane_width}|#{pane_height}|#{pane_floating_flag}|#{window_zoomed_flag}|#{window_id}|#{session_id}|#{window_index}	;	list-panes	-a	-F	P|#{pane_id}|#{==:#{session_name},stacks}|#{window_id}|#{pane_top}|#{pane_left}|#{pane_width}|#{pane_floating_flag}|#{@stack_head}|#{@stack_members}|#{@stack_open}	
+resize-pane	-Z	-t	%2	
+display	-p	-t	%2	S|#{@stack_head}|#{@stack_members}|#{pane_left}|#{pane_width}|#{pane_height}|#{pane_floating_flag}|#{window_zoomed_flag}|#{window_id}|#{session_id}|#{window_index}	;	list-panes	-a	-F	P|#{pane_id}|#{==:#{session_name},stacks}|#{window_id}|#{pane_top}|#{pane_left}|#{pane_width}|#{pane_floating_flag}|#{@stack_head}|#{@stack_members}|#{@stack_open}	
+split-window	-v	-b	-l	1	-t	%2	HEADER	;	set	-p	-t	@1	@stack_members	%1 %2 %3	;	set	-p	-t	@1	@stack_open	%2	;	set	-w	-t	@1	pane-border-indicators	off	;	set	-Fp	-t	%1	@stack_head	#{P:#{?pane_active,#{pane_id},}}	;	set	-Fp	-t	%2	@stack_head	#{P:#{?pane_active,#{pane_id},}}	;	set	-Fp	-t	%3	@stack_head	#{P:#{?pane_active,#{pane_id},}}	;	new-session	-d	-s	stacks	-n	hold	sleep 60	;	break-pane	-d	-s	%1	-t	=stacks:	;	break-pane	-d	-s	%3	-t	=stacks:	;	kill-window	-t	=stacks:hold	;	resize-pane	-t	@1	-y	3	;	select-pane	-t	%2	
