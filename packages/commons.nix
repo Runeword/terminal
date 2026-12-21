@@ -23,7 +23,7 @@ with pkgs;
 
   # _______________________________ Coreutils
   coreutils-full
-  util-linux # provides the linux version of the column command, and flock, which tmux's stack.sh takes its lock with
+  util-linux # provides the linux version of the column command
   zoxide
   gomi
   fzf
