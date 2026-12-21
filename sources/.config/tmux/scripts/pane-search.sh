@@ -7,7 +7,7 @@
 # query typed before), and the daemon that answers, started by the first
 # query, keeps every pane in memory. The preview shows the lines that
 # matched. Enter goes to the pane, onto the line that matched, in copy mode,
-# as Alt+/ does (search-panes.sh jump), or to the pane itself when its title,
+# as Alt+/ does (tmux-tools search jump), or to the pane itself when its title,
 # names or place did; and logs the pick, so that the same words find the pane
 # first next time. The pane the popup opens over is left out (as
 # $TMUX_PANE_SEARCH_FROM, which every query and the pick read): there is
@@ -15,9 +15,8 @@
 # typed, in a question to its Claude about the pane looked for, which came
 # first on them.
 
-dir=${0%/*}
 tab=$(printf '\t')
-# The client's pane, as Alt+/ finds it (search-panes.sh list); empty, none is
+# The client's pane, as Alt+/ finds it (tmux-tools search list); empty, none is
 # left out.
 TMUX_PANE_SEARCH_FROM=$(tmux display -p '#{pane_id}' 2>/dev/null)
 export TMUX_PANE_SEARCH_FROM
@@ -46,4 +45,4 @@ pane=${sel%%"$tab"*}
 [ -n "$pane" ] || exit 0
 line=$(tmux-pane-search locate "$pane" "${sel#*"$tab"}")
 tmux-pane-search pick "$pane" "$query" >/dev/null
-exec sh "$dir/search-panes.sh" jump "$pane" "$line"
+exec tmux-tools search jump "$pane" "$line"
