@@ -4,8 +4,7 @@
 // finds the Claude session working on that menu. tools/search.conf runs it,
 // on Alt+? in tmux.conf, in a popup (scripts/pane-search.sh), which reruns
 // the query on every keystroke, shows the panes best first, and lands on the
-// line that matched, in copy mode, as Alt+/ does (scripts/search-panes.sh
-// jump).
+// line that matched, in copy mode, as Alt+/ does (tmux-tools search jump).
 //
 // A daemon per tmux server keeps everything in memory (serve.go); the first
 // query starts it. The model, mdbr-leaf-ir, runs in it through ONNX Runtime
