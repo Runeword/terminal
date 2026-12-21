@@ -19,15 +19,7 @@ let
     ".config/tmux/tools/search.conf"
     ".config/tmux/tools/status.conf"
     ".config/tmux/scripts/toggle-pane.sh"
-    ".config/tmux/scripts/new-window-shift.sh"
-    ".config/tmux/scripts/open-url.sh"
-    ".config/tmux/scripts/search-panes.sh"
     ".config/tmux/scripts/pane-search.sh"
-    ".config/tmux/scripts/copy-dedent.sh"
-    ".config/tmux/scripts/stack.sh"
-    ".config/tmux/scripts/stack-header.sh"
-    ".config/tmux/scripts/sessions.sh"
-    ".config/tmux/scripts/windows.sh"
     # Bound in tmux.conf on a currently-commented M-b — bundled so the binding
     # resolves in bundled mode, not just under $PERMEANCE_ROOT.
     ".config/tmux/scripts/watch-build.sh"
@@ -231,19 +223,19 @@ let
   tmuxSessionName = (import ../../packages/tmux-session-name { inherit pkgs; }).overrideAttrs {
     ldflags = [ ];
   };
-  # The stack's steps and headers, which stack.sh and stack-header.sh hand over
-  # to wherever the server's PATH has it (packages/tmux-stack).
-  tmuxStack = import ../../packages/tmux-stack { inherit pkgs; };
+  # What the tools do outside tmux, a subcommand each (packages/tmux-tools),
+  # the stack's steps and headers among them.
+  tmuxTools = import ../../packages/tmux-tools { inherit pkgs; };
   # The pane search behind Alt+? (scripts/pane-search.sh), with its model and
   # the daemon its first query starts (packages/tmux-pane-search).
   tmuxPaneSearch = import ../../packages/tmux-pane-search { inherit pkgs; };
   # The programs tmux.conf and its scripts start by name, which the launcher
   # puts first on the PATH of the tmux it starts (pathPrefix), and so of its
   # server, every pane and every run-shell job, whatever terminal or shell
-  # starts it: this tmux itself (out/bin), which the scripts and tmux-stack
-  # call, and which has to be the server's own version; the stack's steps
-  # (tmux-stack); the pane search (tmux-pane-search); the AI labeller, given; fzf, for
-  # the pickers and the pane search; flock and setsid (util-linux); bash, for
+  # starts it: this tmux itself (out/bin), which the scripts and tmux-tools
+  # call, and which has to be the server's own version; the tools' steps
+  # (tmux-tools, and tmux-stack); the pane search (tmux-pane-search); the AI labeller, given; fzf, for
+  # the pickers and the pane search; bash, for
   # the resurrect plugin; the GNU tools the scripts are tested with; and on
   # Linux xdg-open, to open a link (macOS's open is the system's). So tmux
   # runs the same in any terminal, kitty as Alacritty, rather than finding
@@ -252,11 +244,10 @@ let
     labeller:
     [
       "${permeance.out}/bin"
-      tmuxStack
+      tmuxTools
       tmuxPaneSearch
       labeller
       pkgs.fzf
-      pkgs.util-linux
       pkgs.bash
       pkgs.coreutils
       pkgs.gawk
@@ -330,7 +321,7 @@ let
         tmux = tested;
         plainTmux = pkgs.tmux;
         inherit (pkgs) fzf;
-        inherit tmuxSessionName;
+        inherit tmuxSessionName tmuxTools;
       };
     };
     passthru.tests.pane-search = topic "pane-search" {
@@ -339,7 +330,7 @@ let
         tmux = tested;
         plainTmux = pkgs.tmux;
         inherit (pkgs) fzf;
-        inherit tmuxPaneSearch;
+        inherit tmuxPaneSearch tmuxTools;
       };
     };
     passthru.tests.sessions = topic "sessions" {
@@ -363,20 +354,9 @@ let
       name = "tmux-tests";
       src = ./tests;
     };
-    # The smoke test with the stack's steps and headers in shell, as a server
-    # runs them with TMUX_STACK set to shell (stack.sh says why), or without
-    # tmux-stack on its PATH, one started before the rebuild that brought it:
-    # both have to pass it while some server may still run the shell.
-    passthru.tests.stack-shell = self.passthru.tests.smoke.overrideAttrs (old: {
-      name = "smoke-tmux-stack-shell";
-      TMUX_STACK = "shell";
-      meta = old.meta // {
-        description = old.meta.description + ", with the stack's steps and headers in shell";
-      };
-    });
     passthru.tests.smoke = permeance.tests.mkSmoke {
       name = "tmux";
-      description = "Verify tmux config loads without errors, uses the zsh wrapper, enables resurrect pane-content capture, turns passthrough off, copies through copy-dedent.sh, one paste buffer per copy without the indentation its lines share on screen, opens the link under the copy-mode cursor on Ctrl+Enter, searches the text of every pane, scrollback and folded panes included, on Alt+/ and goes to the line picked, in copy mode, centred and marked, opens the pane below on Alt+H, in three tmux calls, into a stack unless its column holds panes side by side, from a zoomed pane too, in one step that shows the new pane only where it stays, with its session's environment, in the directory of the pane it is pressed in, goes to the next and previous pane on Ctrl+Tab and Ctrl+Shift+Tab, through a stack's panes in tmux alone, waiting on no lock, as a click on a header's title and M-w/M-W in a stack do, and resizes no pane as it switches, nor takes a working Claude's mark off the bar for a redraw as it folds the Claude away, stacks a column's panes on Alt+Shift+Z, in two tmux calls, the focused one open under a list of the stack's titles, its own on the middle line, the last with two, the previous pane's right above it and the next pane's right under it, so that Ctrl+Tab goes down the list as down a column, each a plain line led by its pane's number in the stack, which a click opens, the border under the list in the focus colour and no empty row at the window's bottom, the folded panes waiting in a session of their own that the session keys leave out, the list drawn again, once, for every change to its stack and for none to another's, those that come while it draws included, each draw one tmux call, a header leaving no wait behind as it ends, and unstacks them again, in two calls too, a header that goes after its stack was taken apart leaving the window's panes as they are, the steps that change a stack taking turns on a lock that one which dies leaves to the others at once, the steps and headers running in Go (tmux-stack) wherever the server's PATH has it, takes none of zsh's default keys but those it means to, reorders windows by dragging their status-bar name, renders sessions sorted-by-number so they can be dragged to reorder too, picks the nearer name when a click on the bar falls between two, keeps M-t's window after the current one in a full session by pushing the session's last window into a new session next to it, moves a window to another session without leaving a gap in the window numbers of the one it left, moves the current pane to window <n> on Ctrl+Alt+<n> as Alacritty sends it, beside that window's active pane, the client following it, a stack's open pane leaving its stack, and with no window <n> to a new window after the last, closes the session numbers up to 1..N even from a session 0, gives each session a color of its own, which a thin line under the window list is drawn in, muted, greyer as well as darker, but under the current window and the spaces at its ends, shows the current session's AI label three spaces after the session numbers, the window list staying centred as if alone, goes to the next and previous session by number and lands a client whose session closes on the one before it by number, shows each window's AI name of one to three words in place of its program, the names and the session's label made on session and window switches, the label also set with M-N, marks the windows and sessions whose Claude is working, each mark breathing in its session's color, the current window's and your session's too, puts a pane's title back when a Kitty graphics query takes its place, keeping titles where setting them redraws no client and dropping those of the panes that are gone as a new one comes, draws popups on the terminal's background, tells tmux that Alacritty and kitty take synchronized updates, and brings the programs its config starts on its own PATH, from a PATH that has none of them";
+      description = "Verify tmux config loads without errors, uses the zsh wrapper, enables resurrect pane-content capture, turns passthrough off, copies through tmux-tools copy-dedent, one paste buffer per copy without the indentation its lines share on screen, opens the link under the copy-mode cursor on Ctrl+Enter, searches the text of every pane, scrollback and folded panes included, on Alt+/ and goes to the line picked, in copy mode, centred and marked, opens the pane below on Alt+H, in three tmux calls, into a stack unless its column holds panes side by side, from a zoomed pane too, in one step that shows the new pane only where it stays, with its session's environment, in the directory of the pane it is pressed in, goes to the next and previous pane on Ctrl+Tab and Ctrl+Shift+Tab, through a stack's panes in tmux alone, waiting on no lock, as a click on a header's title and M-w/M-W in a stack do, and resizes no pane as it switches, nor takes a working Claude's mark off the bar for a redraw as it folds the Claude away, stacks a column's panes on Alt+Shift+Z, in two tmux calls, the focused one open under a list of the stack's titles, its own on the middle line, the last with two, the previous pane's right above it and the next pane's right under it, so that Ctrl+Tab goes down the list as down a column, each a plain line led by its pane's number in the stack, which a click opens, the border under the list in the focus colour and no empty row at the window's bottom, the folded panes waiting in a session of their own that the session keys leave out, the list drawn again, once, for every change to its stack and for none to another's, those that come while it draws included, each draw one tmux call, a header leaving no wait behind as it ends, and unstacks them again, in two calls too, a header that goes after its stack was taken apart leaving the window's panes as they are, the steps that change a stack taking turns on a lock that one which dies leaves to the others at once, the steps and headers running in Go (tmux-tools stack), takes none of zsh's default keys but those it means to, reorders windows by dragging their status-bar name, renders sessions sorted-by-number so they can be dragged to reorder too, picks the nearer name when a click on the bar falls between two, keeps M-t's window after the current one in a full session by pushing the session's last window into a new session next to it, moves a window to another session without leaving a gap in the window numbers of the one it left, moves the current pane to window <n> on Ctrl+Alt+<n> as Alacritty sends it, beside that window's active pane, the client following it, a stack's open pane leaving its stack, and with no window <n> to a new window after the last, closes the session numbers up to 1..N even from a session 0, gives each session a color of its own, which a thin line under the window list is drawn in, muted, greyer as well as darker, but under the current window and the spaces at its ends, shows the current session's AI label three spaces after the session numbers, the window list staying centred as if alone, goes to the next and previous session by number and lands a client whose session closes on the one before it by number, shows each window's AI name of one to three words in place of its program, the names and the session's label made on session and window switches, the label also set with M-N, marks the windows and sessions whose Claude is working, each mark breathing in its session's color, the current window's and your session's too, puts a pane's title back when a Kitty graphics query takes its place, keeping titles where setting them redraws no client and dropping those of the panes that are gone as a new one comes, draws popups on the terminal's background, tells tmux that Alacritty and kitty take synchronized updates, and brings the programs its config starts on its own PATH, from a PATH that has none of them";
       script = ''
         # Each $(…) below runs its tmux server in a socket directory of its
         # own (fresh): kill-server returns before the server has exited, and a
@@ -384,13 +364,11 @@ let
         # started on the same socket right after could lose its commands.
         fresh() { TMUX_TMPDIR=$(mktemp -d) && export TMUX_TMPDIR; }
 
-        # The tmux under test brings what its scripts start, tmux-stack and
-        # flock among them, on the PATH of every server it starts (helpers);
-        # a step run from this shell, outside a server, finds them here, as
-        # does the flock that holds stack.sh's lock in the tests below.
-        # tmux-stack-shell runs this test again with TMUX_STACK set to shell,
-        # which keeps the stack's steps and headers in shell.
-        PATH=${pkgs.lib.getBin pkgs.util-linux}/bin:${tmuxStack}/bin:$PATH
+        # The tmux under test brings what its config starts, tmux-tools among
+        # it, on the PATH of every server it starts (helpers); a step run from
+        # this shell, outside a server, finds it here, and the tests below
+        # find flock, which holds the steps' lock in one of them.
+        PATH=${pkgs.lib.getBin pkgs.util-linux}/bin:${tmuxTools}/bin:$PATH
 
         # No explicit -f — let the launcher's flags = [ "-f" "''${permeance.root}/.config/tmux/tmux.conf" ]
         # provide it, so the smoke exercises the launcher's flag routing. start-server
@@ -421,7 +399,7 @@ let
           fresh
           bare() { env -i HOME="$HOME" TMUX_TMPDIR="$TMUX_TMPDIR" PATH=/nonexistent ${self}/bin/tmux "$@"; }
           bare start-server \; set -s exit-empty off \; set-hook -gu client-session-changed \; set-hook -gu session-window-changed
-          for c in tmux tmux-stack tmux-pane-search tmux-session-name fzf flock setsid awk${pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isLinux " xdg-open"}; do
+          for c in tmux tmux-tools tmux-stack tmux-pane-search tmux-session-name fzf awk${pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isLinux " xdg-open"}; do
             case $(bare run-shell "command -v $c") in
               /nix/store/*) ;;
               *) printf '%s ' "$c" ;;
@@ -483,24 +461,24 @@ let
           esac
         }
 
-        # Every copy goes through scripts/copy-dedent.sh. y, Y, Enter and a
+        # Every copy goes through tmux-tools copy-dedent. y, Y, Enter and a
         # mouse drag pass -CP, so the script's copy is the only paste buffer and
         # clipboard write, and the selection's corners; the copies left on
         # tmux's defaults reach it through copy-command.
         for key in y Y Enter MouseDragEnd1Pane; do
           copy=$(binding copy-mode-vi "$key")
           case "$copy" in
-            *copy-pipe*-CP*copy-dedent.sh*selection_start_x*) ok "copy-mode-vi $key copies through copy-dedent.sh alone, with the selection's corners" ;;
-            *) fail "copy-mode-vi $key is '$copy', expected a copy-pipe -CP through copy-dedent.sh with the selection's corners" ;;
+            *copy-pipe*-CP*"tmux-tools copy-dedent"*selection_start_x*) ok "copy-mode-vi $key copies through tmux-tools copy-dedent alone, with the selection's corners" ;;
+            *) fail "copy-mode-vi $key is '$copy', expected a copy-pipe -CP through tmux-tools copy-dedent with the selection's corners" ;;
           esac
         done
         cc=$(fresh; ${tested}/bin/tmux start-server \; show -sv copy-command \; kill-server 2>/dev/null)
         case "$cc" in
-          *copy-dedent.sh*) ok "copy-command goes through copy-dedent.sh" ;;
-          *) fail "copy-command is '$cc', expected copy-dedent.sh" ;;
+          *"tmux-tools copy-dedent"*) ok "copy-command goes through tmux-tools copy-dedent" ;;
+          *) fail "copy-command is '$cc', expected tmux-tools copy-dedent" ;;
         esac
 
-        # The script on lines a two-column margin indents: whole lines, a
+        # copy-dedent on lines a two-column margin indents: whole lines, a
         # selection that starts past the margin, forwards and backwards, a
         # rectangle, which leaves the margin out already, a copy without
         # corners, as copy-command makes, and one that starts mid-line.
@@ -509,16 +487,16 @@ let
           fresh
           tmux new-session -d sleep 60
           for c in '  a\n    b|0,0,6,1,0' 'a\n    b|2,0,6,1,0' 'a\n    b|6,1,2,0,0' 'a\n  b|2,0,6,1,1' '  a\n    b|' 'bar baz\nnext|4,0,3,1,0'; do
-            printf '%b' "''${c%%|*}" | sh ${tested}/.config/tmux/scripts/copy-dedent.sh "''${c#*|}"
+            printf '%b' "''${c%%|*}" | tmux-tools copy-dedent "''${c#*|}"
             tmux show-buffer
             printf '/'
           done
           tmux kill-server
         ) || true
         if [ "$dedents" = "$(printf 'a\n  b/a\n  b/a\n  b/a\n  b/a\n  b/bar baz\nnext/')" ]; then
-          ok "copy-dedent.sh drops the indentation the copied lines share on screen and keeps the rest"
+          ok "tmux-tools copy-dedent drops the indentation the copied lines share on screen and keeps the rest"
         else
-          fail "copy-dedent.sh made '$dedents' of the six cases"
+          fail "tmux-tools copy-dedent made '$dedents' of the six cases"
         fi
 
         # y in copy mode, pressed through an attached client as C-Enter is
@@ -660,13 +638,13 @@ let
           *) fail "M-w/M-W are '$close'" ;;
         esac
 
-        # M-h opens the pane below through stack.sh, which puts it into a stack
-        # by default (stack.sh below, tested below), in the pane's directory,
+        # M-h opens the pane below through tmux-tools stack, which puts it into a
+        # stack by default (its below step, tested below), in the pane's directory,
         # its # doubled for -c (tested below); M-V, where it opened before, is
         # left to the programs.
         below="$(binding root M-h)|$(binding root M-V)"
         case "$below" in
-          'run-shell "'*'stack.sh below #{pane_id} #{q;q/h:pane_current_path}"|') ok "M-h opens the pane below through stack.sh, in the pane's directory, and M-V is left to the programs" ;;
+          'run-shell "'*'tmux-tools stack below #{pane_id} #{q;q/h:pane_current_path}"|') ok "M-h opens the pane below through tmux-tools stack, in the pane's directory, and M-V is left to the programs" ;;
           *) fail "M-h|M-V are '$below'" ;;
         esac
 
@@ -675,7 +653,7 @@ let
         # tmux runs @stack_go's commands alone (tested below).
         switching="$(binding root C-Tab)|$(binding root C-BTab)|$(binding root MouseDown1Pane)|$(binding root M-w)|$(binding root M-W)"
         case "$switching" in
-          *stack.sh*) fail "a key that switches in a stack still runs stack.sh: '$switching'" ;;
+          *"tmux-tools stack"*) fail "a key that switches in a stack still runs a step of tmux-tools stack: '$switching'" ;;
           *'@stack_to "#{E:@stack_next}"'*'run-shell -C "#{E:@stack_go}"'*'|'*'@stack_to "#{E:@stack_prev}"'*'run-shell -C "#{E:@stack_go}"'*'|'*'@stack_to "#{E:@stack_line}"'*'run-shell -C -t = "#{E:@stack_go}"'*'|'*'@stack_to "#{E:@stack_shut_next}"'*'run-shell -C "#{E:@stack_close}"'*'|'*'@stack_to "#{E:@stack_shut_prev}"'*'run-shell -C "#{E:@stack_close}"'*) ok "Ctrl+Tab, Ctrl+Shift+Tab, a click on a header's title and M-w/M-W switch a stack's panes without a shell" ;;
           *) fail "Ctrl+Tab|Ctrl+Shift+Tab|MouseDown1Pane|M-w|M-W are '$switching'" ;;
         esac
@@ -865,7 +843,7 @@ let
         # from those, up from the previous and down from the next, so that
         # the stack reads in its order from the top, as its column did. A
         # stack grows from a lone pane, a, to five, b to e, each new pane open
-        # as M-h opens it (stack.sh below, from run-shell), then c, in the
+        # as M-h opens it (the below step, from run-shell), then c, in the
         # middle of the order, and a, its first, open in turn as a switch
         # opens them (@stack_go). Then Ctrl+Tab, as its binding runs
         # @stack_go, opens b, the title right under a's, each title going a
@@ -895,7 +873,7 @@ let
           }
           cur() { tmux display -p -t =1:w '#{pane_id}'; }
           name() { tmux select-pane -t "$(cur)" -T "$1"; }
-          below() { tmux run-shell "sh \$PERMEANCE_TREE/.config/tmux/scripts/stack.sh below $(cur)"; }
+          below() { tmux run-shell "tmux-tools stack below $(cur)"; }
           open() { tmux set -Fw -t "$(cur)" @stack_to "$1" \; run-shell -t "$(cur)" -C '#{E:@stack_go}'; }
           name a
           a=$(cur)
@@ -930,23 +908,21 @@ let
           fail "the header of a stack grown by M-h from a lone pane to two, three, four and five panes, each new one open, then with its third and its first open, then after Ctrl+Tab and Ctrl+Shift+Tab, drew '$middle', expected '$expected'"
         fi
 
-        # stack.sh below with a directory and a command opens the new pane
-        # running that command there, into a stack as M-h opens one, which
-        # is how leader cl opens a claude under the shell and the restore of
-        # Claude's sessions builds a stack again (claude.bash): a lone pane,
-        # a, stacks with b, then c goes into the
-        # stack, each command holding quotes, a $ and spaces, and each
-        # directory a space. stack.sh is the one the tmux server's
-        # environment names, where claude.bash finds it. Then the stack's
-        # panes and its open one, by name, and where b and c ran.
+        # The below step with a directory and a command opens the new pane
+        # running that command there, into a stack as M-h opens one, which is
+        # how leader cl opens a claude under the shell and the restore of
+        # Claude's sessions builds a stack again (claude.bash): a lone pane, a,
+        # stacks with b, then c goes into the stack, each command holding
+        # quotes, a $ and spaces, and each directory a space. The step runs as
+        # tmux-stack, the name claude.bash runs tmux-tools stack by. Then the
+        # stack's panes and its open one, by name, and where b and c ran.
         ran=$(
           PATH=${tested}/bin:$PATH
           fresh
           mkdir "$HOME/b dir" "$HOME/c dir"
           tmux start-server \; set -g default-shell "$(command -v sh)" \; new-session -d -s 1 -n w -x 80 -y 30
-          tree=$(tmux show-environment -g PERMEANCE_TREE)
           cur() { tmux display -p -t =1:w '#{pane_id}'; }
-          below() { sh "''${tree#PERMEANCE_TREE=}/.config/tmux/scripts/stack.sh" below "$(cur)" "$HOME/$1 dir" "printf '%s\n' \"\$PWD\" >\"\$HOME/ran-$1\"; exec sleep 60"; }
+          below() { tmux-stack below "$(cur)" "$HOME/$1 dir" "printf '%s\n' \"\$PWD\" >\"\$HOME/ran-$1\"; exec sleep 60"; }
           who() { case $1 in "$a") echo a ;; "$b") echo b ;; "$c") echo c ;; *) echo "$1" ;; esac; }
           a=$(cur)
           below b
@@ -970,9 +946,9 @@ let
         ) || true
         ran=$(printf '%s\n' "$ran" | tr '\n' ';')
         if [ "$ran" = 'a b c|c;b dir;c dir;' ]; then
-          ok "stack.sh below with a directory and a command opens the new pane running the command there, whole, into a stack with the pane, as the restore of Claude's sessions builds one again"
+          ok "tmux-stack below with a directory and a command opens the new pane running the command there, whole, into a stack with the pane, as the restore of Claude's sessions builds one again"
         else
-          fail "a lone pane, then stack.sh below twice with a directory and a command, as the tmux server's environment names it, left the stack's panes and its open one, then where the new panes ran, as '$ran', expected 'a b c|c;b dir;c dir;'"
+          fail "a lone pane, then tmux-stack below twice with a directory and a command left the stack's panes and its open one, then where the new panes ran, as '$ran', expected 'a b c|c;b dir;c dir;'"
         fi
 
         # M-h opens the new pane in the directory of the pane it is pressed
@@ -1036,7 +1012,7 @@ let
         # held no pane, which left an empty header. In the column of two, side
         # by side as Alt+Shift+Z unstacks a stack, the pane below splits off,
         # 8 lines high, out of the stack, and in the stack it goes into it.
-        # stack.sh below runs from run-shell, as M-h runs it. Each step shows
+        # The below step runs from run-shell, as M-h runs it. Each step shows
         # the window's panes as in the test above, H for the header, O for the
         # stack's open pane and P for another, each with its height and a * on
         # the focused one, then how many panes wait in the stacks session, and
@@ -1061,7 +1037,7 @@ let
             done
             "$@"
           }
-          below() { tmux run-shell "sh \$PERMEANCE_TREE/.config/tmux/scripts/stack.sh below $1"; }
+          below() { tmux run-shell "tmux-tools stack below $1"; }
           below "$(tmux display -p -t =1:w '#{pane_id}')"
           printf 'zoomed %s ' "$(tmux display -p -t =1:w '#{window_zoomed_flag}')"
           until_ 'P15,P14,H2,O27*|1|off' st
@@ -1104,7 +1080,7 @@ let
             done
             "$@"
           }
-          below() { tmux run-shell "sh \$PERMEANCE_TREE/.config/tmux/scripts/stack.sh below $(tmux display -p -t =1:w '#{pane_id}')"; }
+          below() { tmux run-shell "tmux-tools stack below $(tmux display -p -t =1:w '#{pane_id}')"; }
           said() { tmux send-keys -t "$(tmux display -p -t =1:w '#{pane_id}')" 'echo "$STACKTEST" >>'"$HOME/env" Enter; }
           : >"$HOME/layouts"
           tmux set-environment -t =1 STACKTEST one
@@ -1142,7 +1118,7 @@ let
           tmux start-server \; set -g default-shell "$(command -v sh)" \; new-session -d -s 1 -n a \; \
             new-window -d -t =1: -n b \; new-window -d -t =1: -n c
           for _ in lone stack; do
-            tmux run-shell "sh \$PERMEANCE_TREE/.config/tmux/scripts/stack.sh below $(tmux display -p -t =1:a '#{pane_id}')"
+            tmux run-shell "tmux-tools stack below $(tmux display -p -t =1:a '#{pane_id}')"
             tmux list-windows -t =1 -F '#I#W' | paste -sd' ' -
           done
           tmux kill-server
@@ -1208,7 +1184,7 @@ let
             }' | paste -sd'|' -
           }
           one=$(tmux display -p -t =1:w '#{pane_id}')
-          tmux select-pane -t "$one" -T one \; run-shell "sh \$PERMEANCE_TREE/.config/tmux/scripts/stack.sh toggle $one '''"
+          tmux select-pane -t "$one" -T one \; run-shell "tmux-tools stack toggle $one '''"
           tmux select-pane -t "$(tmux display -p -t =1:w '#{pane_id}')" -T two
           until_ ' 1 one | 2 two *' drawn
           beside=$(tmux split-window -h -f -d -t =1:w -P -F '#{pane_id}')
@@ -1234,10 +1210,10 @@ let
         fi
 
         # A header draws again with one tmux call, which reads the stack and
-        # every pane's title and starts its wait, and runs no stack.sh while
+        # every pane's title and starts its wait, and runs no step while
         # its stack is in line with its panes; and a change wakes the header of
         # the stack it changes, once, and no other. A draw took five calls, a
-        # stack.sh sync's among them, and set an option at each draw, which
+        # the shell sync step's among them, and set an option at each draw, which
         # redraws every client: a header showed a switch ~60 ms after the key
         # on Linux, ~110 ms with four stacks; and on the stacks channel, which
         # every header waited on, every header drew for every change, some
@@ -1261,7 +1237,7 @@ let
           header() { tmux list-panes -t "=1:$1" -F '#{?@stack_members,#{pane_id},}' | grep .; }
           high() { tmux list-panes -t "=1:$1" -F '#{?@stack_members,#{pane_height},}' | grep .; }
           for w in a b; do
-            tmux run-shell "sh \$PERMEANCE_TREE/.config/tmux/scripts/stack.sh toggle $(tmux display -p -t "=1:$w" '#{pane_id}') '''"
+            tmux run-shell "tmux-tools stack toggle $(tmux display -p -t "=1:$w" '#{pane_id}') '''"
             for _ in $(seq 50); do
               [ "$(high "$w")" = 2 ] && break
               sleep 0.1
@@ -1289,13 +1265,13 @@ let
         ) || true
         calls=$(printf '%s\n' "$calls" | tr '\n' ';')
         if [ "$calls" = '1 1 0;1 1 0;' ]; then
-          ok "a stack's header draws again with one tmux call, which reads the stack and starts its wait for the next change, and no stack.sh, once for a change to its stack and not for one to another's"
+          ok "a stack's header draws again with one tmux call, which reads the stack and starts its wait for the next change, and no step, once for a change to its stack and not for one to another's"
         else
           fail "a stack's header's tmux calls, those that read and waited in one, and the other stack's header's calls, for a title changed in the first stack, then for a switch in it, were '$calls', expected '1 1 0;1 1 0;'"
         fi
 
         # Alt+Shift+Z stacks a column and unstacks it in two tmux calls each,
-        # one that reads every pane (stack.sh look) and one that changes them,
+        # one that reads every pane (the step's look) and one that changes them,
         # and starts no awk or sort; M-h opens a pane into a stack, or makes
         # one from a lone pane, in three, the one between making the new
         # pane. Alt+Shift+Z made 11 calls to stack a column of three, ~51 ms
@@ -1326,7 +1302,7 @@ let
           # pane, then once the window's panes are <panes>, or after 5 s.
           step() {
             : >"$HOME/step-calls"
-            tmux run-shell "STEP=1 sh \$PERMEANCE_TREE/.config/tmux/scripts/stack.sh $1 $(tmux display -p -t "=1:$2" '#{pane_id}') '''"
+            tmux run-shell "STEP=1 tmux-tools stack $1 $(tmux display -p -t "=1:$2" '#{pane_id}') '''"
             for _ in $(seq 50); do
               [ "$(st "$2")" = "$3" ] && break
               sleep 0.1
@@ -1346,36 +1322,28 @@ let
           fail "Alt+Shift+Z on the middle pane of a column of three, M-h in its stack, Alt+Shift+Z again, then M-h on a lone pane, made tmux calls and left panes as '$steps', expected '2 H,O;3 H,O;2 P,P,P,P;3 H,O;'"
         fi
 
-        # The language a server's stacks run in: with tmux-stack on the
-        # server's PATH, stack.sh hands Alt+Shift+Z's step to it, and the header
-        # it makes runs it; without it (tmux-stack-shell), both stay in shell.
-        # Every other test passes either way, the shell being whole, so this
-        # one says which way it went. The header's exec sh finds a copy of bash
-        # named sh first on the server's PATH: tmux names a pane's program by
-        # its argv[0] on Linux but by the file run on macOS, where the sh on
-        # the PATH, a link to bash, would show as bash.
+        # A stack's header runs the build its step ran: Alt+Shift+Z's step,
+        # tmux-tools stack toggle, starts it as tmux-tools stack header, by the
+        # path the step runs from, so that a stack's steps and its header are
+        # one build. tmux names a pane's program by its argv[0] on Linux and by
+        # the file it runs on macOS: tmux-tools either way.
         engine=$(
-          bin=$(mktemp -d) && cp "$(command -v bash)" "$bin/sh"
-          PATH=$bin:${tested}/bin:$PATH
+          PATH=${tested}/bin:$PATH
           fresh
           tmux start-server \; set -g default-shell "$(command -v sh)" \; new-session -d -s 1 -n w
-          tmux run-shell "sh \$PERMEANCE_TREE/.config/tmux/scripts/stack.sh toggle $(tmux display -p -t =1:w '#{pane_id}') '''"
+          tmux run-shell "tmux-tools stack toggle $(tmux display -p -t =1:w '#{pane_id}') '''"
           header() { tmux list-panes -t =1:w -F '#{?@stack_members,#{pane_current_command},}' | grep .; }
-          want=tmux-stack
-          [ "''${TMUX_STACK:-}" != shell ] || want=sh
           for _ in $(seq 50); do
-            [ "$(header)" = "$want" ] && break
+            [ "$(header)" = tmux-tools ] && break
             sleep 0.1
           done
           header
           tmux kill-server
         ) || true
-        want=tmux-stack
-        [ "''${TMUX_STACK:-}" != shell ] || want=sh
-        if [ "$engine" = "$want" ]; then
-          ok "a server runs its stacks' steps and headers in $want, as its PATH has tmux-stack or not"
+        if [ "$engine" = tmux-tools ]; then
+          ok "a stack's header runs tmux-tools, the build its step ran"
         else
-          fail "a stack's header made through stack.sh ran '$engine', expected '$want' (TMUX_STACK ''${TMUX_STACK:-unset})"
+          fail "the header of a stack Alt+Shift+Z's step made ran '$engine', expected tmux-tools"
         fi
 
         # A header waits on an event of its own, one wait at a time, and none
@@ -1387,7 +1355,7 @@ let
           PATH=${tested}/bin:$PATH
           fresh
           tmux start-server \; set -g default-shell "$(command -v sh)" \; new-session -d -s 1 -n w
-          toggle() { tmux run-shell "sh \$PERMEANCE_TREE/.config/tmux/scripts/stack.sh toggle $(tmux display -p -t =1:w '#{pane_id}') '''"; }
+          toggle() { tmux run-shell "tmux-tools stack toggle $(tmux display -p -t =1:w '#{pane_id}') '''"; }
           waiting() { tmux wait-for -E -l "@stack$h" | wc -l | tr -d ' '; }
           toggle
           h=
@@ -1417,7 +1385,7 @@ let
         fi
 
         # A header that a step took down (dissolve, unstack) gives nothing back
-        # as it ends: the step put the stack's panes back itself. stack.sh
+        # as it ends: the step put the stack's panes back itself. The
         # release, which the header's process runs as it ends, comes after
         # that step, so spreading the window out then undid what came since: a
         # stack down to one pane split twice right after went from 8,3,3 rows
@@ -1431,7 +1399,7 @@ let
             new-session -d -s 1 -n w -x 50 -y 16 \; split-window -t =1:w \; split-window -t =1:w
           heights() { tmux list-panes -t =1:w -F '#{pane_height}' | paste -sd, -; }
           heights
-          tmux run-shell "sh \$PERMEANCE_TREE/.config/tmux/scripts/stack.sh release %999 $(tmux display -p -t =1:w '#{pane_id}')"
+          tmux run-shell "tmux-tools stack release %999 $(tmux display -p -t =1:w '#{pane_id}')"
           heights
           tmux kill-server
         ) || true
@@ -1439,7 +1407,7 @@ let
         if [ "$released" = '8,3,3;8,3,3;' ]; then
           ok "a header that a step took down leaves the window as it is when it ends: the panes split since keep their heights"
         else
-          fail "a window's pane heights after two splits, then after stack.sh release for a header that is gone with nothing folded, are '$released', expected '8,3,3;8,3,3;'"
+          fail "a window's pane heights after two splits, then after the release step for a header that is gone with nothing folded, are '$released', expected '8,3,3;8,3,3;'"
         fi
 
         # A Claude working in a stack's folded pane, away in the stacks
@@ -1448,7 +1416,7 @@ let
         # header marks the pane's title with a * of its own, in the session's
         # colour (session 1's, the first of @colors): marked, or plain once
         # idle. The stand-in claude runs as in the working-mark test below;
-        # stack.sh stacks its pane as Alt+Shift+Z does, from run-shell.
+        # tmux-tools stack stacks its pane as Alt+Shift+Z does, from run-shell.
         folded=$(
           PATH=${tested}/bin:$PATH
           fresh
@@ -1476,7 +1444,7 @@ let
             esac
           }
           claude=$(tmux display -p -t =1:w '#{pane_id}')
-          tmux run-shell "sh \$PERMEANCE_TREE/.config/tmux/scripts/stack.sh toggle $claude '''"
+          tmux run-shell "tmux-tools stack toggle $claude '''"
           until_ stacks tmux display -p -t "$claude" '#{session_name}'
           tmux -u select-pane -t "$claude" -T '◐ Docs'
           until_ '*' tmux display -p -t =1:w '#{E:@claude_working}'
@@ -1519,7 +1487,7 @@ let
             "$@"
           }
           claude=$(tmux display -p -t =1:w '#{pane_id}')
-          tmux run-shell "sh \$PERMEANCE_TREE/.config/tmux/scripts/stack.sh toggle $claude '''"
+          tmux run-shell "tmux-tools stack toggle $claude '''"
           until_ stacks tmux display -p -t "$claude" '#{session_name}' >/dev/null
           tmux set -Fw -t =1:w @stack_to '#{E:@stack_next}' \; run-shell -t =1:w -C '#{E:@stack_go}'
           until_ 1 tmux display -p -t "$claude" '#{session_name}' >/dev/null
@@ -1608,12 +1576,12 @@ let
           fail "Ctrl+Tab three times, then Ctrl+Shift+Tab, from pane 1 of 3 in window 1 of 2, left the client on '$panes', expected '1.2 1.3 1.1 1.3 '"
         fi
 
-        # Through stacks too, switching needs no stack.sh lock: tmux opens the
+        # Through stacks too, switching needs no lock of the steps: tmux opens the
         # pane alone (@stack_go), and a header's sync takes the lock only to
         # change its stack, so neither the switch nor the headers' redraw
         # waits on a step, or on another stack's header, holding it. The
         # window has a pane, p, then two columns stacked, x with x2 open and y
-        # with y2 open, its panes shells named by their titles. stack.sh's
+        # with y2 open, its panes shells named by their titles. The steps'
         # lock is held, and the keys are pressed and the clicks typed through
         # an attached client. Each press has 2 s to reach its pane, where
         # waiting on the lock takes 5: Ctrl+Tab five times goes through x, x2,
@@ -1631,7 +1599,7 @@ let
           ${pkgs.tmux}/bin/tmux -L outer -f /dev/null new-session -d -x 90 -y 26 'env -u TMUX tmux -u attach -t =1'
           timeout 10 tmux wait-for attached
           client=$(tmux list-clients -F '#{client_name}')
-          step() { tmux run-shell "sh \$PERMEANCE_TREE/.config/tmux/scripts/stack.sh $*"; }
+          step() { tmux run-shell "tmux-tools stack $*"; }
           name() { tmux select-pane -t "$(tmux display -p -t =1:w '#{pane_id}')" -T "$1"; }
           focused() { tmux display -p -t =1:w '#{pane_title}'; }
           p=$(tmux display -p -t =1:w '#{pane_id}')
@@ -1720,12 +1688,12 @@ let
         through=$(printf '%s\n' "$through" | tr '\n' ';')
         expected='x;x2;y;y2;p;y2;y; 1 x| 2 x2  2 y2| 1 y;x;x2;p x2 H y;'
         if [ "$through" = "$expected" ]; then
-          ok "Ctrl+Tab and Ctrl+Shift+Tab go through a pane and two stacks, a click on a title opens its pane and M-w closes the open one, each at once with stack.sh's lock held; the headers redraw without it, and a stack left with one pane ends once it is let go"
+          ok "Ctrl+Tab and Ctrl+Shift+Tab go through a pane and two stacks, a click on a title opens its pane and M-w closes the open one, each at once with the steps' lock held; the headers redraw without it, and a stack left with one pane ends once it is let go"
         else
-          fail "Ctrl+Tab five times, then Ctrl+Shift+Tab twice, from a pane beside two stacks with stack.sh's lock held, the headers' lines, a click on the first stack's first title, M-w, then the window's panes once the lock is let go, left '$through', expected '$expected'"
+          fail "Ctrl+Tab five times, then Ctrl+Shift+Tab twice, from a pane beside two stacks with the steps' lock held, the headers' lines, a click on the first stack's first title, M-w, then the window's panes once the lock is let go, left '$through', expected '$expected'"
         fi
 
-        # stack.sh's steps take turns on its lock, and a holder that dies
+        # The stack's steps take turns on their lock, and a holder that dies
         # without letting go leaves it to them at once. A process of the
         # test's own holds it, as in the test above, and M-h's step runs from
         # run-shell -b on each of two lone panes side by side, each to make a
@@ -1761,7 +1729,7 @@ let
             sleep 0.1
           done
           for pane in "$x" "$y"; do
-            tmux run-shell -b "sh \$PERMEANCE_TREE/.config/tmux/scripts/stack.sh below $pane"
+            tmux run-shell -b "tmux-tools stack below $pane"
           done
           sleep 1
           st
@@ -1775,9 +1743,9 @@ let
         ) || true
         turns=$(printf '%s\n' "$turns" | tr '\n' ';')
         if [ "$turns" = 'P,P|0;H,O,H,O|2;' ]; then
-          ok "stack.sh's steps wait on its lock while it is held, and once its holder dies without letting go they go on at once, one at a time"
+          ok "the stack's steps wait on their lock while it is held, and once its holder dies without letting go they go on at once, one at a time"
         else
-          fail "M-h's step on two lone panes side by side, with stack.sh's lock held for a second, then its holder killed, left '$turns', expected 'P,P|0;' then, within 3 s, 'H,O,H,O|2;'"
+          fail "M-h's step on two lone panes side by side, with the steps' lock held for a second, then its holder killed, left '$turns', expected 'P,P|0;' then, within 3 s, 'H,O,H,O|2;'"
         fi
 
         # A switch resizes no pane: the folded pane's window takes the open
@@ -1802,7 +1770,7 @@ let
           pane="sh -c 'trap \"echo >>$w\" WINCH; while :; do sleep 0.05; done'"
           tmux start-server \; set -g default-shell "$(command -v sh)" \; set -g default-command "$pane" \; \
             new-session -d -s 1 -n w -x 80 -y 30 "$pane"
-          step() { tmux run-shell "sh \$PERMEANCE_TREE/.config/tmux/scripts/stack.sh $*"; }
+          step() { tmux run-shell "tmux-tools stack $*"; }
           step below "$(tmux display -p -t =1:w '#{pane_id}')"
           step below "$(tmux display -p -t =1:w '#{pane_id}')"
           step below "$(tmux display -p -t =1:w '#{pane_id}')"
@@ -1842,7 +1810,7 @@ let
           PATH=${tested}/bin:$PATH
           fresh
           tmux start-server \; set -g default-shell "$(command -v sh)" \; new-session -d -s 1 -n w -x 80 -y 30
-          step() { tmux run-shell "sh \$PERMEANCE_TREE/.config/tmux/scripts/stack.sh $*"; }
+          step() { tmux run-shell "tmux-tools stack $*"; }
           cur() { tmux display -p -t =1:w '#{pane_id}'; }
           name() { tmux select-pane -t "$(cur)" -T "$1"; }
           name a
@@ -2482,7 +2450,7 @@ let
         fi
 
         # Alt+/ searches the text of every pane, scrollback included, in a
-        # popup (scripts/search-panes.sh), and goes to the line picked. Its
+        # popup (tmux-tools search), and goes to the line picked. Its
         # rows, as the popup lists them, without the filler: the current
         # pane's lines first, newest first, each text once and no blank line;
         # then narrow's, whose window had the last output (it prints late a
@@ -2504,7 +2472,6 @@ let
         searched=$(
           PATH=${pkgs.fzf}/bin:${tested}/bin:$PATH
           fresh
-          script=${tested}/.config/tmux/scripts/search-panes.sh
           wrapped="start $(printf 'w%.0s' $(seq 30))     end"
           tmux start-server \; set -g default-command 'sleep 60' \; \
             new-session -d -s 1 -n one -x 30 -y 6 "echo alpha; echo; echo 'needle one'; echo alpha; sleep 60" \; \
@@ -2513,7 +2480,7 @@ let
             new-window -d -t =1: -n st "echo 'folded text'; sleep 60" \; \
             new-session -d -s 2 -n narrow -x 20 -y 6 "echo '$wrapped'; echo 'needle three'; tmux wait-for go; echo late; sleep 60" \; \
             set-hook -g client-attached 'wait-for -S attached'
-          tmux run-shell "sh \$PERMEANCE_TREE/.config/tmux/scripts/stack.sh below $(tmux display -p -t =1:st '#{pane_id}')"
+          tmux run-shell "tmux-tools stack below $(tmux display -p -t =1:st '#{pane_id}')"
           for _ in $(seq 50); do
             [ "$(tmux list-panes -s -t =stacks -F x 2>/dev/null | wc -l)" = 1 ] && break
             sleep 0.1
@@ -2528,7 +2495,7 @@ let
             sleep 0.1
           done
 
-          tmux run-shell -t =1:one "sh $script list >$HOME/rows"
+          tmux run-shell -t =1:one "tmux-tools search list >$HOME/rows"
           awk -F '\t' '$6 !~ /^(filler|after) / {
             gsub(/\033\[[0-9;]*m/, "", $5)
             sub(/ +$/, "", $5)
@@ -2537,7 +2504,7 @@ let
           head -n 5 "$HOME/listed"
           tail -n +6 "$HOME/listed" | sort -s -t '|' -k1,1
 
-          FZF_PREVIEW_COLUMNS=30 sh "$script" preview "$(tmux display -p -t =2: '#{pane_id}')" 0 3 >"$HOME/preview"
+          FZF_PREVIEW_COLUMNS=30 tmux-tools search preview "$(tmux display -p -t =2: '#{pane_id}')" 0 3 >"$HOME/preview"
           {
             awk 'NF { exit } { n++ } END { print n }' "$HOME/preview"
             awk 'NF {
@@ -2583,7 +2550,7 @@ let
             case $(tmux capture-pane -p -t "$beside") in *beside*) break ;; esac
             sleep 0.1
           done
-          sh "$script" jump "$beside" 0
+          tmux-tools search jump "$beside" 0
           printf '%s %s\n' "$(tmux display -p -c "$client" '#{session_name}:#{window_name} #{pane_in_mode} #{?window_zoomed_flag,zoomed,unzoomed} [#{copy_cursor_line}]')" \
             "$([ "$(tmux display -p -c "$client" '#{pane_id}')" = "$beside" ] && echo on-it)"
           ${pkgs.tmux}/bin/tmux -L outer kill-server
