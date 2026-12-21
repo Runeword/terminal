@@ -1,0 +1,188 @@
+Each case is a header read stack-header.sh drew with awk: the read (in),
+what awk printed for it (out): the frame, then a line each for the * flag,
+@stack_working as read, the open pane, whether the stack is out of line and
+its state; and how awk exited (status): 1 for a read without its line ".".
+-- busy-folded.in --
+%1 %2 %3|%2|3|0||none
+%1|0|| one 
+%2|1|| two 
+%3|0|1| claude three 
+.
+-- busy-folded.out --
+[1;1H[2K[38;2;122;124;158m 1 one [2;1H[2K[38;2;255;255;255m 2 two [3;1H[2K[38;2;122;124;158m 3 claude three[38;2;122;124;158m* 
+1
+
+%2
+
+%1 %2 %3|%2|3|0
+-- busy-folded.status --
+0
+-- busy-open.in --
+%1 %2 %3|%2|3|0|1|#1acfdf
+%1|0|| one 
+%2|1|1| claude two 
+%3|0|| three 
+.
+-- busy-open.out --
+[1;1H[2K[38;2;122;124;158m 1 one [2;1H[2K[38;2;255;255;255m 2 claude two[38;2;26;207;223m* [3;1H[2K[38;2;122;124;158m 3 three 
+
+1
+%2
+
+%1 %2 %3|%2|3|0
+-- busy-open.status --
+0
+-- dead-member.in --
+%1 %2 %3|%2|3|0||#90b7ff
+%1|0|| one 
+%2|1|| two 
+.
+-- dead-member.out --
+[1;1H[2K[38;2;122;124;158m 1 one [2;1H[2K[38;2;255;255;255m 2 two [3;1H[2K[38;2;122;124;158m 3
+
+
+%2
+1
+%1 %2 %3|%2|3|0
+-- dead-member.status --
+0
+-- empty.in --
+|%2|2|0||#90b7ff
+%2|1|| two 
+.
+-- empty.out --
+[1;1H[J
+
+
+%2
+
+|%2|2|0
+-- empty.status --
+0
+-- five-first.in --
+%1 %2 %3 %4 %6|%1|5|0||#cbb94c
+%1|0|| a 
+%2|0|| b 
+%3|0|| c 
+%4|0|| d 
+%6|0|| e 
+%7|1|| beside 
+.
+-- five-first.out --
+[1;1H[2K[38;2;122;124;158m 4 d [2;1H[2K[38;2;122;124;158m 5 e [3;1H[2K[38;2;122;124;158m 1 a [4;1H[2K[38;2;122;124;158m 2 b [5;1H[2K[38;2;122;124;158m 3 c 
+
+
+%1
+
+%1 %2 %3 %4 %6|%1|5|0
+-- five-first.status --
+0
+-- four-third.in --
+%1 %2 %3 %4|%3|4|0|1|#f594c3
+%1|0|| a 
+%2|0|| b 
+%3|1|| c 
+%4|0|| d 
+.
+-- four-third.out --
+[1;1H[2K[38;2;122;124;158m 1 a [2;1H[2K[38;2;122;124;158m 2 b [3;1H[2K[38;2;255;255;255m 3 c [4;1H[2K[38;2;122;124;158m 4 d 
+
+1
+%3
+
+%1 %2 %3 %4|%3|4|0
+-- four-third.status --
+0
+-- height-off.in --
+%1 %2|%2|3|0||#90b7ff
+%1|0|| one 
+%2|1|| two 
+.
+-- height-off.out --
+[1;1H[2K[38;2;122;124;158m 1 one [2;1H[2K[38;2;255;255;255m 2 two [3;1H[J
+
+
+%2
+1
+%1 %2|%2|3|0
+-- height-off.status --
+0
+-- no-dot.in --
+%1 %2|%2|2|0||#90b7ff
+%1|0|| one 
+-- no-dot.out --
+-- no-dot.status --
+1
+-- open-missing.in --
+%1 %2 %3|%9|3|0||#90b7ff
+%1|0|| one 
+%2|1|| two 
+%3|0|| three 
+.
+-- open-missing.out --
+[1;1H[2K[38;2;122;124;158m 1 one [2;1H[2K[38;2;122;124;158m 2 two [3;1H[2K[38;2;122;124;158m 3 three 
+
+
+%9
+1
+%1 %2 %3|%9|3|0
+-- open-missing.status --
+0
+-- pipe-title.in --
+%1 %2|%2|2|0||#7ace87
+%1|0|| a|b 
+%2|1|| c || d 
+.
+-- pipe-title.out --
+[1;1H[2K[38;2;122;124;158m 1 a|b [2;1H[2K[38;2;255;255;255m 2 c || d 
+
+
+%2
+
+%1 %2|%2|2|0
+-- pipe-title.status --
+0
+-- three-mid.in --
+%1 %2 %3|%2|3|0||#90b7ff
+%1|0|| one 
+%2|1|| two 
+%3|0|| three 
+.
+-- three-mid.out --
+[1;1H[2K[38;2;122;124;158m 1 one [2;1H[2K[38;2;255;255;255m 2 two [3;1H[2K[38;2;122;124;158m 3 three 
+
+
+%2
+
+%1 %2 %3|%2|3|0
+-- three-mid.status --
+0
+-- two.in --
+%1 %2|%2|2|0||#90b7ff
+%1|0|| one 
+%2|1|| two 
+%5|0|| hdr 
+.
+-- two.out --
+[1;1H[2K[38;2;122;124;158m 1 one [2;1H[2K[38;2;255;255;255m 2 two 
+
+
+%2
+
+%1 %2|%2|2|0
+-- two.status --
+0
+-- zoomed.in --
+%1 %2|%2|9|1||#90b7ff
+%1|0|| one 
+%2|1|| two 
+.
+-- zoomed.out --
+[1;1H[2K[38;2;122;124;158m 1 one [2;1H[2K[38;2;255;255;255m 2 two [3;1H[J
+
+
+%2
+
+%1 %2|%2|9|1
+-- zoomed.status --
+0
