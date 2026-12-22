@@ -2,9 +2,9 @@
 
 # The sessions but stacks, where the folded panes of a stack wait (tmux's
 # stacked panes): no session key lists it, goes to it, or moves a window into
-# it. Takes list-sessions' own arguments. tmux runs its own session steps from
-# its tree (scripts/sessions.sh and windows.sh); these are zsh's, which runs
-# them outside tmux too (Alt+T).
+# it. Takes list-sessions' own arguments. tmux runs its own session steps
+# (tmux-tools sessions and windows); these are zsh's, which runs them outside
+# tmux too (Alt+T).
 __tmux_sessions() { tmux list-sessions -f '#{!=:#{session_name},stacks}' "$@"; }
 
 __tmux_swap_or_create_window() {
