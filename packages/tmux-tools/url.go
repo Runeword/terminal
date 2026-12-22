@@ -7,7 +7,7 @@ import (
 	"syscall"
 )
 
-// runOpenURL is tmux-tools open-url <pane> <client>: C-Enter in copy mode
+// runOpenURL is tmux-tools copy open-url <pane> <client>: C-Enter in copy mode
 // (tools/copy.conf) runs it to open the link under the cursor in the browser;
 // copy mode stays as it was. It gets the pane, and the client that pressed the
 // key, which is told when the cursor is on no link.
