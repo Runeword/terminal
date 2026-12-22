@@ -6,7 +6,28 @@ import (
 	"strings"
 )
 
-// runCopyDedent is tmux-tools copy-dedent [<corners> [<client>]]: copy mode's
+// runCopy is tmux-tools copy <step>, copy mode's copies and links
+// (tools/copy.conf):
+//
+//	copy dedent [<corners> [<client>]]   a copy without the indentation its
+//	                                     lines share on screen
+//	copy open-url <pane> <client>        the link under the cursor, in the
+//	                                     browser (url.go)
+//
+// It returns the exit code: dedent's 1 when nothing was copied, which its
+// binding reports, and 0 otherwise. An unknown step does nothing, as the
+// other tools' do.
+func runCopy(args []string, in io.Reader) int {
+	switch arg(args, 0) {
+	case "dedent":
+		return runCopyDedent(args[1:], in)
+	case "open-url":
+		runOpenURL(args[1:])
+	}
+	return 0
+}
+
+// runCopyDedent is tmux-tools copy dedent [<corners> [<client>]]: copy mode's
 // copies pipe what they copy through it (tools/copy.conf). It drops the
 // indentation every non-blank line shares on screen, such as the two columns
 // Claude Code draws its replies in, and keeps the rest, so a block pastes as
@@ -49,7 +70,7 @@ func copyFailed(client, why string) int {
 	if client != "" {
 		args = append(args, "-c", client)
 	}
-	_, _ = execTmux{}.run(append(args, "tmux-tools copy-dedent: "+why+", so nothing was copied"))
+	_, _ = execTmux{}.run(append(args, "tmux-tools copy dedent: "+why+", so nothing was copied"))
 	return 1
 }
 
