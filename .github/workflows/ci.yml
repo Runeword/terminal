@@ -45,6 +45,16 @@ jobs:
           GIT_CONFIG_COUNT: 1
           GIT_CONFIG_KEY_0: url.https://x-access-token:${{ steps.inputs-token.outputs.token }}@github.com/Runeword/.insteadOf
           GIT_CONFIG_VALUE_0: ssh://git@github.com/Runeword/
+      # The step above checks only the runner's own system. On Linux, this one
+      # also evaluates every other system's outputs, without building them:
+      # the only check aarch64-linux gets, since no runner here builds it. It
+      # evaluates the same flake, so it gets the same token.
+      - if: runner.os == 'Linux'
+        run: nix flake check --all-systems --no-build
+        env:
+          GIT_CONFIG_COUNT: 1
+          GIT_CONFIG_KEY_0: url.https://x-access-token:${{ steps.inputs-token.outputs.token }}@github.com/Runeword/.insteadOf
+          GIT_CONFIG_VALUE_0: ssh://git@github.com/Runeword/
   # Stable-name gate for branch protection — required-status context = "check".
   # Survives matrix changes; only this job's name is load-bearing.
   check:
