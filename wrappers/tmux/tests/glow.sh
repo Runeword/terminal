@@ -5,13 +5,15 @@
 #
 # The glow (tools/status.conf, @glow): lighter ─ between two half-lit ones
 # that run along the current window's part of the line under the window
-# list, two cells a step of 100 ms (@glow_speed), the light two cells wide,
-# from where its first edge comes onto the part to where its last one leaves
-# it, then rest 30 steps (@glow_rest). First each step, the clock pinned
-# (@glow_clock), as display -p expands the line; then the clock running, as
-# an attached client draws it. The smoke test (../default.nix) checks the
-# glow's colors against @colors, and the line's colors and place under the
-# list.
+# list, a few cells a step of 100 ms, the light as many cells wide, from
+# where its first edge comes onto the part to where its last one leaves it,
+# then the line still a while; each sweep at a speed of its own and some
+# steps after the one before it, each in a range. First each step, the clock
+# pinned (@glow_clock) and each range one value, as display -p expands the
+# line; then each sweep of the clock's 10 minutes, the ranges as they come;
+# then the clock running, as an attached client draws it. The smoke test
+# (../default.nix) checks the glow's colors against @colors, and the line's
+# colors and place under the list.
 
 PATH=@tmux@/bin:$PATH
 
@@ -72,13 +74,19 @@ cells() {
     }'
 }
 
+# speeds A B, gaps C D: the sweeps' speeds from A to B cells a step, and the
+# steps from one sweep's start to the next's from C to D.
+speeds() { tmux set -g @glow_speed_min "$1" \; set -g @glow_speed_max "$2"; }
+gaps() { tmux set -g @glow_gap_min "$1" \; set -g @glow_gap_max "$2"; }
+
 # Each step of the sweep, under the current window, as tmux expands the line
-# with the clock pinned: window 2 between the other two, its part six cells,
-# so a cycle of 6 / 2 + 2 steps of sweep and 30 of rest; window 1, its part
-# four cells after the space the line starts with; window 3, four cells
-# before the space it ends with; and window 2 again with no session color, in
-# the bar's grey, whose glow is the grey's. Then the light one cell wide and a
-# cell a step, with 18 steps of rest: a cycle of 6 + 2 + 18 steps. Then a part
+# with the clock pinned, each range one value: two cells a step, a sweep every
+# 35 steps, from the slot's first step, the light two cells wide. Window 2
+# between the other two, its part six cells, the band on it for 6 / 2 + 2
+# steps; window 1, its part four cells after the space the line starts with;
+# window 3, four cells before the space it ends with; and window 2 again with
+# no session color, in the bar's grey, whose glow is the grey's. Then the
+# light one cell wide and a cell a step, a sweep every 26 steps. Then a part
 # of seven cells, whose light leaves it one cell wide. Each line is the
 # current window's number, the step and the cells in brackets. -u: the build
 # has no UTF-8 locale, and tmux would print each ─ as _.
@@ -88,14 +96,20 @@ steps=$(
     tmux set -g @glow_clock "$2" \; select-window -t "=1:$1"
     printf '%s %s [%s]\n' "$1" "$2" "$(tmux -u display -p -t =1: '#{E:status-format[1]}' | cells)"
   }
+  speeds 2 2
+  gaps 35 35
   for q in 0 1 2 3 4 5 34 35; do step 2 "$q"; done
-  for q in 0 1 2 3 4 33 34; do step 1 "$q"; done
+  for q in 0 1 2 3 4 34 35; do step 1 "$q"; done
   for q in 1 2 3; do step 3 "$q"; done
   tmux set -u -t =1: @color
   step 2 2
-  tmux set -t =1: @color '#90b7ff' \; set -g @glow_speed 1 \; set -g @glow_rest 18
+  tmux set -t =1: @color '#90b7ff'
+  speeds 1 1
+  gaps 26 26
   for q in 0 1 2 3 4 5 6 7 8 25 26; do step 2 "$q"; done
-  tmux set -g @glow_speed 2 \; set -g @glow_rest 30 \; rename-window -t =1:2 bbb
+  speeds 2 2
+  gaps 35 35
+  tmux rename-window -t =1:2 bbb
   for q in 3 4 5 34 35; do step 2 "$q"; done
   tmux kill-server
 ) || true
@@ -114,8 +128,8 @@ expected=$(
 1 2 [ -+##mmmmmmmmmm ]
 1 3 [ ---+mmmmmmmmmm ]
 1 4 [ ----mmmmmmmmmm ]
-1 33 [ ----mmmmmmmmmm ]
-1 34 [ +---mmmmmmmmmm ]
+1 34 [ ----mmmmmmmmmm ]
+1 35 [ +---mmmmmmmmmm ]
 3 1 [ mmmmmmmmmm##+- ]
 3 2 [ mmmmmmmmmm-+## ]
 3 3 [ mmmmmmmmmm---+ ]
@@ -139,7 +153,7 @@ expected=$(
 EOF
 )
 if [ "$steps" = "$expected" ]; then
-  ok "the glow runs along the current window's part of the line, lighter ─ between two half-lit ones, two cells a step, the light two cells wide, from where its first edge comes on to where its last leaves, then rests until the cycle of half the part's width, 2 and 30 steps comes round, over the ─ alone, under the first, a middle and the last window, in the bar's grey for a session with no color; a cell a step, the light a cell wide, with @glow_speed 1"
+  ok "the glow runs along the current window's part of the line, lighter ─ between two half-lit ones, a few cells a step, the light as many cells wide, from where its first edge comes on to where its last leaves, then rests until the next sweep, over the ─ alone, under the first, a middle and the last window and a part of odd width, in the bar's grey for a session with no color"
 else
   fail "the line under windows a, bb and c, the current one's number and the step, then the cells in brackets (m muted, - full color, + edge, # middle), were
 $steps
@@ -147,15 +161,65 @@ expected
 $expected"
 fi
 
+# Each sweep of the clock's 10 minutes, the ranges as tmux.conf sets them,
+# under window 2's part of six cells, each step as tmux expands the line:
+# a sweep in each slot of 40 steps, 150; each at 2, 3 or 4 cells a step, the
+# light as many cells wide, its steps on the part as many as its speed gives
+# them (6 / speed + 2); each starting 25 to 55 steps after the one before it,
+# the last's next being the first's, the clock come round; and the speeds
+# and the gaps varying, every speed and ten gaps or more seen. The other
+# windows' parts stay as they are. Prints random, or what was seen. The
+# steps are a file of commands that tmux runs in one call (source-file): a
+# call's command line can be only so long.
+scan=$(
+  serve select-window -t =1:2
+  for c in $(seq 0 5999); do
+    printf "set -g @glow_clock %s ; display -p -t =1: '#{E:status-format[1]}'\n" "$c"
+  done >"$HOME/steps.conf"
+  tmux -u source-file "$HOME/steps.conf" | cells | awk '
+    { z = substr($0, 6, 6) }
+    substr($0, 1, 5) substr($0, 12) != " mmmmmmmm " { bad = bad " muted" }
+    {
+      rest = z == "------"
+      if (!rest && (NR == 1 || was)) start[++n] = NR - 1
+      if (!rest) {
+        steps[n]++
+        if (match(z, /#+/) && RLENGTH > wide[n]) wide[n] = RLENGTH
+      }
+      was = rest
+    }
+    END {
+      for (i = 1; i <= n; i++) {
+        v = wide[i]
+        speed[v]++
+        if (v < 2 || v > 4 || steps[i] != int(6 / v) + 2) bad = bad " sweep" i
+        gap = (i < n ? start[i + 1] : start[1] + 6000) - start[i]
+        if (gap < 25 || gap > 55) bad = bad " gap" gap
+        if (!(gap in gaps)) distinct++
+        gaps[gap] = 1
+      }
+      if (n == 150 && !bad && speed[2] && speed[3] && speed[4] && distinct >= 10) print "random"
+      else printf "%d sweeps, speeds 2 3 4 %d %d %d times, %d gaps,%s\n", n, speed[2], speed[3], speed[4], distinct, bad
+    }'
+  tmux kill-server
+) || true
+if [ "$scan" = "random" ]; then
+  ok "each sweep comes at a speed of its own, 2 to 4 cells a step, and 2.5 to 5.5 s after the one before it, both varying from one sweep to the next, one sweep a slot of 4 s all through the clock's 10 minutes"
+else
+  fail "the sweeps of the clock's 10 minutes under a part of six cells were: $scan"
+fi
+
 # The clock running, as an attached client draws the line, sampled every
-# 50 ms for 4 s, the rest cut to 9 steps so that that is longer than two
-# cycles of 1.4 s: the cells of each sample are
-# those of a step (above), the muted parts as they are; the steps of the band
-# go forward, a sweep at a time, the rest between two; and the samples catch
-# the band at three of its five steps or more, and the rest. Prints sweeps, or
-# the cells of the samples, one change a line.
+# 50 ms for 4 s, longer than two cycles: two cells a step and a sweep every
+# 14 steps (1.4 s). The cells of each sample are those of a step (above),
+# the muted parts as they are; the steps of the band go forward, a sweep at a
+# time, the rest between two; and the samples catch the band at three of its
+# five steps or more, and the rest. Prints sweeps, or the cells of the
+# samples, one change a line.
 sweeps=$(
-  serve select-window -t =1:2 \; set -g @glow_rest 9 \; set-hook -g client-attached 'wait-for -S attached'
+  serve select-window -t =1:2 \; set-hook -g client-attached 'wait-for -S attached'
+  speeds 2 2
+  gaps 14 14
   @plainTmux@/bin/tmux -L term -f /dev/null new-session -d -x 100 -y 5 'env -u TMUX tmux -u -T RGB attach -t =1'
   timeout 10 tmux wait-for attached
   for _ in $(seq 80); do
