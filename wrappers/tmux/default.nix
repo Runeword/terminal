@@ -370,7 +370,7 @@ let
       };
     };
     passthru.tests.glow = topic "glow" {
-      description = "The glow under the current window: a lighter ─ between two half-lit ones runs along the current window's part of the line under the window list, a cell a step of 100 ms, from where its first edge comes onto the part to where its last leaves it, over the ─ alone, then rests until a cycle of the part's width and 20 steps comes round, under the first, a middle and the last window, in the bar's grey for a session with no color, as each step expands with the clock pinned and as an attached client draws it with the clock running, the other windows' parts left as they are; and the bar, drawn every 100 ms, measures the widths its label and pad are laid out from once a place it draws them";
+      description = "The glow under the current window: lighter ─ between two half-lit ones run along the current window's part of the line under the window list, two cells a step of 100 ms, the light two cells wide (one, a cell a step, with @glow_speed 1), from where its first edge comes onto the part to where its last leaves it, over the ─ alone, then rest until a cycle of half the part's width, 2 and 30 steps comes round, under the first, a middle and the last window, a part of odd width included, in the bar's grey for a session with no color, as each step expands with the clock pinned and as an attached client draws it with the clock running, the other windows' parts left as they are; and the bar, drawn every 100 ms, measures the widths its label and pad are laid out from once a place it draws them";
       replacements = {
         tmux = tested;
         plainTmux = pkgs.tmux;
