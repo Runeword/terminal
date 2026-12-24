@@ -77,20 +77,23 @@ cells() {
 }
 
 # way W: the sweeps go W, right, left, out, in or any (each its own of those).
-# speeds A B, gaps C D: the sweeps' speeds from A to B cells a step, and the
-# steps from one sweep's start to the next's from C to D.
+# speeds A B, gaps C D: the sweeps' speeds from A to B cells a second, and
+# the steps from one sweep's start to the next's from C to D.
 way() { tmux set -g @glow_way "$1"; }
 speeds() { tmux set -g @glow_speed_min "$1" \; set -g @glow_speed_max "$2"; }
 gaps() { tmux set -g @glow_gap_min "$1" \; set -g @glow_gap_max "$2"; }
 
 # Each step of the sweep, under the current window, as tmux expands the line
-# with the clock pinned, each range one value: two cells a step, a sweep every
-# 35 steps, from the slot's first step, the light two cells wide. Window 2
+# with the clock pinned, each range one value: 20 cells a second, two a
+# step, a sweep every 35 steps, from the slot's first step, the light two
+# cells wide. Window 2
 # between the other two, its part six cells, the band on it for 6 / 2 + 2
 # steps; window 1, its part four cells after the space the line starts with;
 # window 3, four cells before the space it ends with; and window 2 again with
 # no session color, in the bar's grey, whose glow is the grey's. Then the
-# light one cell wide and a cell a step, a sweep every 26 steps. Then a part
+# light one cell wide and a cell a step, 10 a second, a sweep every 26 steps;
+# at 5, the light on each cell two steps; at 15, a cell a step and two in
+# turn, the light as wide as the cells it passed. Then a part
 # of seven cells, whose light leaves it one cell wide. Then all of it again
 # leftwards, the line mirrored, and outwards, the part's left half leftwards
 # and its right half rightwards, each light coming in at the middle, the
@@ -107,7 +110,7 @@ steps=$(
     printf '%s %s %s [%s]\n' "$(tmux show -gv @glow_way)" "$1" "$2" "$(tmux -u display -p -t =1: '#{E:status-format[1]}' | cells)"
   }
   way right
-  speeds 2 2
+  speeds 20 20
   gaps 35 35
   for q in 0 1 2 3 4 5 34 35; do step 2 "$q"; done
   for q in 0 1 2 3 4 34 35; do step 1 "$q"; done
@@ -115,10 +118,14 @@ steps=$(
   tmux set -u -t =1: @color
   step 2 2
   tmux set -t =1: @color '#90b7ff'
-  speeds 1 1
+  speeds 10 10
   gaps 26 26
   for q in 0 1 2 3 4 5 6 7 8 25 26; do step 2 "$q"; done
-  speeds 2 2
+  speeds 5 5
+  for q in 0 1 2 3 4 5 14 15 16; do step 2 "$q"; done
+  speeds 15 15
+  for q in 1 2 3 4 5 6; do step 2 "$q"; done
+  speeds 20 20
   gaps 35 35
   tmux rename-window -t =1:2 bbb
   for q in 3 4 5 34 35; do step 2 "$q"; done
@@ -127,10 +134,10 @@ steps=$(
   for q in 0 1 2 3 4 5 35; do step 2 "$q"; done
   for q in 0 1 2 3 4; do step 1 "$q"; done
   for q in 1 2 3; do step 3 "$q"; done
-  speeds 1 1
+  speeds 10 10
   gaps 26 26
   for q in 1 2 3 7 8; do step 2 "$q"; done
-  speeds 2 2
+  speeds 20 20
   gaps 35 35
   tmux rename-window -t =1:2 bbb
   for q in 0 3 4 5; do step 2 "$q"; done
@@ -182,6 +189,21 @@ right 2 7 [ mmmm-----+mmmm ]
 right 2 8 [ mmmm------mmmm ]
 right 2 25 [ mmmm------mmmm ]
 right 2 26 [ mmmm+-----mmmm ]
+right 2 0 [ mmmm+-----mmmm ]
+right 2 1 [ mmmm+-----mmmm ]
+right 2 2 [ mmmm#+----mmmm ]
+right 2 3 [ mmmm#+----mmmm ]
+right 2 4 [ mmmm+#+---mmmm ]
+right 2 5 [ mmmm+#+---mmmm ]
+right 2 14 [ mmmm-----+mmmm ]
+right 2 15 [ mmmm-----+mmmm ]
+right 2 16 [ mmmm------mmmm ]
+right 2 1 [ mmmm#+----mmmm ]
+right 2 2 [ mmmm+##+--mmmm ]
+right 2 3 [ mmmm--+#+-mmmm ]
+right 2 4 [ mmmm---+##mmmm ]
+right 2 5 [ mmmm-----+mmmm ]
+right 2 6 [ mmmm------mmmm ]
 right 2 3 [ mmmm---+##+mmmm ]
 right 2 4 [ mmmm-----+#mmmm ]
 right 2 5 [ mmmm-------mmmm ]
@@ -250,7 +272,7 @@ in 2 4 [ mmmm-------mmmm ]
 EOF
 )
 if [ "$steps" = "$expected" ]; then
-  ok "the glow runs along the current window's part of the line, rightwards, leftwards, mirrored, outwards, a light from the middle to each end, and inwards, a light from each end to the middle, lighter ─ between two half-lit ones, a few cells a step, the light as many cells wide, from where its first edge comes on to where its last leaves, then rests until the next sweep, over the ─ alone, under the first, a middle and the last window and a part of odd width, in the bar's grey for a session with no color"
+  ok "the glow runs along the current window's part of the line, rightwards, leftwards, mirrored, outwards, a light from the middle to each end, and inwards, a light from each end to the middle, lighter ─ between two half-lit ones, at 5 to 20 cells a second, the light as wide as the cells it passed in a step, one at least, from where its first edge comes on to where its last leaves, then rests until the next sweep, over the ─ alone, under the first, a middle and the last window and a part of odd width, in the bar's grey for a session with no color"
 else
   fail "the line under windows a, bb and c, the way, the current one's number and the step, then the cells in brackets (m muted, - full color, + edge, # middle), were
 $steps
@@ -259,18 +281,15 @@ $expected"
 fi
 
 # Each sweep of the clock's 10 minutes, the ranges as tmux.conf sets them,
-# under window 2's part of six cells, each step as tmux expands the line:
-# a sweep in each slot of 40 steps, 150; each going right, left, out or in,
+# under window 2's part of six cells, each step as tmux expands the line: a
+# sweep in each slot of 40 steps, 150; each going right, left, out or in,
 # coming in at the left end, the right one, the middle or both ends, each
-# way 20 times or more; each at 2, 3 or 4 cells a step, the
-# light as many cells wide, its steps on the part as many as its speed gives
-# them (6 / speed + 2; 3 / speed + 2 outwards and inwards, their lights a
-# half each, whose speed the length alone tells); each starting 25 to 55
-# steps after the one
-# before it,
-# the last's next being the first's, the clock come round; and the speeds
-# and the gaps varying, every speed and ten gaps or more seen. The other
-# windows' parts stay as they are. Prints random, or what was seen. The
+# way 20 times or more; each at 5 to 40 cells a second, on the part 3 to 16
+# steps (2 to 10 outwards and inwards, their lights a half each), some sweeps
+# slow, 10 steps or more, some fast, 4 or fewer, five lengths or more; each
+# starting 25 to 55 steps after the one before it, the last's next being the
+# first's, the clock come round; and the gaps varying, ten or more seen. The
+# other windows' parts stay as they are. Prints random, or what was seen. The
 # steps are a file of commands that tmux runs in one call (source-file): a
 # call's command line can be only so long.
 scan=$(
@@ -294,31 +313,31 @@ scan=$(
       }
       if (!rest) {
         steps[n]++
-        if (match(z, /#+/) && RLENGTH > wide[n]) wide[n] = RLENGTH
       }
       was = rest
     }
     END {
       for (i = 1; i <= n; i++) {
-        v = wide[i]
         if (way[i] == "out" || way[i] == "in") {
-          if (steps[i] != 2 && steps[i] != 3) bad = bad " sweep" i
+          if (steps[i] < 2 || steps[i] > 10) bad = bad " sweep" i
         } else {
-          speed[v]++
-          if (v < 2 || v > 4 || steps[i] != int(6 / v) + 2) bad = bad " sweep" i
+          if (steps[i] < 3 || steps[i] > 16) bad = bad " sweep" i
+          if (steps[i] >= 10) slow++
+          if (steps[i] <= 4) fast++
+          if (!(steps[i] in lengths)) lengths[steps[i]] = ++long
         }
         gap = (i < n ? start[i + 1] : start[1] + 6000) - start[i]
         if (gap < 25 || gap > 55) bad = bad " gap" gap
         if (!(gap in gaps)) distinct++
         gaps[gap] = 1
       }
-      if (n == 150 && !bad && ways["right"] >= 20 && ways["left"] >= 20 && ways["out"] >= 20 && ways["in"] >= 20 && speed[2] && speed[3] && speed[4] && distinct >= 10) print "random"
-      else printf "%d sweeps, %d right %d left %d out %d in, speeds 2 3 4 %d %d %d times, %d gaps,%s\n", n, ways["right"], ways["left"], ways["out"], ways["in"], speed[2], speed[3], speed[4], distinct, bad
+      if (n == 150 && !bad && ways["right"] >= 20 && ways["left"] >= 20 && ways["out"] >= 20 && ways["in"] >= 20 && slow && fast && long >= 5 && distinct >= 10) print "random"
+      else printf "%d sweeps, %d right %d left %d out %d in, %d slow %d fast %d lengths, %d gaps,%s\n", n, ways["right"], ways["left"], ways["out"], ways["in"], slow, fast, long, distinct, bad
     }'
   tmux kill-server
 ) || true
 if [ "$scan" = "random" ]; then
-  ok "each sweep goes its own way, right, left, out from the middle or in from both ends, at a speed of its own, 2 to 4 cells a step, and 2.5 to 5.5 s after the one before it, all three varying from one sweep to the next, one sweep a slot of 4 s all through the clock's 10 minutes"
+  ok "each sweep goes its own way, right, left, out from the middle or in from both ends, at a speed of its own, 5 to 40 cells a second, some slow and some fast, and 2.5 to 5.5 s after the one before it, all three varying from one sweep to the next, one sweep a slot of 4 s all through the clock's 10 minutes"
 else
   fail "the sweeps of the clock's 10 minutes under a part of six cells were: $scan"
 fi
@@ -333,7 +352,7 @@ fi
 sweeps=$(
   serve select-window -t =1:2 \; set-hook -g client-attached 'wait-for -S attached'
   way right
-  speeds 2 2
+  speeds 20 20
   gaps 14 14
   @plainTmux@/bin/tmux -L term -f /dev/null new-session -d -x 100 -y 5 'env -u TMUX tmux -u -T RGB attach -t =1'
   timeout 10 tmux wait-for attached
@@ -386,4 +405,20 @@ if [ "$measured" = "110 110 110 000 000 000 000 000" ]; then
   ok "the bar, drawn every 100 ms, measures the widths its label and pad are laid out from once a place it draws them"
 else
   fail "how often @wsession, @wpad, status-format[1], then the templates @wsession_t, @wsession_l, @wsizes, @wpad_l and @wline_l name @snumbers_width, @wfree and @wlist_width are '$measured', expected '110 110 110 000 000 000 000 000'"
+fi
+
+# And the glow, worked out every 100 ms, reads the clock and the part's
+# width, the dear ones, once a frame (@glow), and the templates the numbers go
+# on to read neither: @glow names @glow_clock and @glow_width once each, and
+# @glow_pick, @glow_rate, @glow_start and @glow_s neither.
+read=$(
+  fresh
+  tmux start-server \; show -gv @glow \; show -gv @glow_pick \; show -gv @glow_rate \; \
+    show -gv @glow_start \; show -gv @glow_s \; kill-server 2>/dev/null
+) || true
+read=$(printf '%s\n' "$read" | awk '{ print gsub(/@glow_clock/, "&") gsub(/@glow_width/, "&") }' | paste -sd' ' -)
+if [ "$read" = "11 00 00 00 00" ]; then
+  ok "the glow, worked out every 100 ms, reads the clock and the part's width once a frame"
+else
+  fail "how often @glow, then @glow_pick, @glow_rate, @glow_start and @glow_s name @glow_clock and @glow_width are '$read', expected '11 00 00 00 00'"
 fi
