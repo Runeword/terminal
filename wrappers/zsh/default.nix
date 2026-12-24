@@ -99,7 +99,7 @@ pkgs.symlinkJoin (finalAttrs: {
           };
         };
         git = {
-          description = "The git pickers lay out, search and open their rows, on real repos through the real fzf where it matters, gpn creates a private GitHub repo only where it can push to it, and gg opens a repo's GitHub page only where GitHub has the repo";
+          description = "The git pickers lay out, search and open their rows, on real repos through the real fzf where it matters, gpn creates a private GitHub repo only where it can push to it, gcl clones the clipboard's URL with pbpaste as with wl-paste, and gg opens a repo's GitHub page only where GitHub has the repo";
           replacements = {
             inherit zsh leaderAliases hunkPick;
             inherit (pkgs) git fzf;
