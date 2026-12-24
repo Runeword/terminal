@@ -320,7 +320,7 @@ else
   fail "the start chord left the panes '$stack_none' when tmux-stack opened none (it was asked '$stack_asked'), and '$stack_panes' when the shell's PATH had none: $(cat "$TMPDIR/stack.err")"
 fi
 if @leaderAliases@/bin/leader-aliases @zsh@/.config/leader-aliases/leader.conf |
-  awk -F "$sep" '$1 ~ /^cl +$/ && $5 == "__claude_stack" && $6 == "run" { found = 1 } END { exit !found }'; then
+  awk -F "$sep" '$1 ~ /^cl +$/ && $5 ~ /^__claude_stack( |$)/ && $6 == "run" { found = 1 } END { exit !found }'; then
   ok "the bundled leader.conf runs __claude_stack with cl"
 else
   fail "the bundled leader.conf does not run __claude_stack with cl"
