@@ -50,7 +50,7 @@ __git_cd_root() {
 }
 
 __git_clone() {
-  local repo_url="${2:-$(wl-paste)}" # Use clipboard content if no URL is provided
+  local repo_url="${2:-$(__paste)}" # Use the clipboard's URL (pbpaste or wl-paste) if none is given
   local base_dir="${HOME}/${1}"
   mkdir -p "$base_dir" # Create the base directory if it doesn't exist
   git clone "$repo_url" "$base_dir/$(basename "$repo_url" .git)"
