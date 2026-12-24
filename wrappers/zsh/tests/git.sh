@@ -4,7 +4,7 @@
 # SC2016 is off: the single-quoted code is for the zsh under test to expand.
 #
 # git.bash: the git pickers (ga, gl, gda/gdc/gdd, grs), on real repos where
-# it matters, gpn, and gg, gu and guc.
+# it matters, gpn, gcl, and gg, gu and guc.
 
 # leader-aliases separates a row's fields with a no-break space.
 sep=$(printf '\302\240')
@@ -356,4 +356,21 @@ if [ "$(@zsh@/bin/zsh -f -c "$glr")" = "GL_OPEN=log GL_COMMIT=abc GL_PATH=row ed
   ok "gl's commits' step swaps in the whole history, as wide, once it has loaded the newest commits and read the rest whole, keeping the marks by hash and blocking nothing"
 else
   fail "gl's commits' step never swaps in the whole history, swaps it in before it is read whole, at another width or more than once, loses the marks or blocks on it"
+fi
+
+# gcl (__git_clone) with no URL clones the clipboard's, which it reads
+# through __paste (utilities.sh), so through pbpaste on macOS, where there
+# is no wl-paste: a stand-in pbpaste is the only clipboard here. The
+# stand-in git says what it was handed and makes the clone's folder, which
+# gcl then changes into.
+gcl='. @zsh@/.config/shell/functions/utilities.sh
+  . @zsh@/.config/shell/functions/git.bash
+  pbpaste() { echo https://github.com/someone/repo.git; }
+  git() { printf "%s\n" "$*"; mkdir -p "$3"; }
+  __git_clone dev && pwd'
+cloned=$(@zsh@/bin/zsh -f -c "$gcl" 2>&1)
+if [ "$cloned" = "$(printf '%s\n%s' "clone https://github.com/someone/repo.git $HOME/dev/repo" "$HOME/dev/repo")" ]; then
+  ok "gcl with no URL clones the one pbpaste gives where there is no wl-paste, into a folder named after the repo under the one it is given, and changes into it"
+else
+  fail "gcl with no URL and only pbpaste for a clipboard handed git, then ended in: $(printf '%s' "$cloned" | tr '\n' '|')"
 fi
