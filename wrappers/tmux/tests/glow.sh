@@ -5,16 +5,16 @@
 #
 # The glow (tools/status.conf, @glow): lighter ─ between two half-lit ones
 # that run along the current window's part of the line under the window
-# list, one way or the other, a few cells a step of 100 ms, the light as many
-# cells wide, from where its first edge comes onto the part to where its last
-# one leaves it, then the line still a while; each sweep its own way, at a
-# speed of its own and some steps after the one before it, each in a range.
-# First each step, the clock pinned (@glow_clock), the way and each range one
-# value, as display -p expands the
-# line; then each sweep of the clock's 10 minutes, the ranges as they come;
-# then the clock running, as an attached client draws it. The smoke test
-# (../default.nix) checks the glow's colors against @colors, and the line's
-# colors and place under the list.
+# list, one way or the other or from its middle out to both ends, a few cells
+# a step of 100 ms, the light as many cells wide, from where its first edge
+# comes onto the part to where its last one leaves it, then the line still a
+# while; each sweep its own way, at a speed of its own and some steps after
+# the one before it, each in a range. First each step, the clock pinned
+# (@glow_clock), the way and each range one value, as display -p expands the
+# line; then each sweep of the clock's 10 minutes, the ways and the ranges as
+# they come; then the clock running, as an attached client draws it. The
+# smoke test (../default.nix) checks the glow's colors against @colors, and
+# the line's colors and place under the list.
 
 PATH=@tmux@/bin:$PATH
 
@@ -75,9 +75,9 @@ cells() {
     }'
 }
 
-# way W: the sweeps go W, right, left or both (either). speeds A B, gaps C D:
-# the sweeps' speeds from A to B cells a step, and the steps from one sweep's
-# start to the next's from C to D.
+# way W: the sweeps go W, right, left, out or any (each its own of those).
+# speeds A B, gaps C D: the sweeps' speeds from A to B cells a step, and the
+# steps from one sweep's start to the next's from C to D.
 way() { tmux set -g @glow_way "$1"; }
 speeds() { tmux set -g @glow_speed_min "$1" \; set -g @glow_speed_max "$2"; }
 gaps() { tmux set -g @glow_gap_min "$1" \; set -g @glow_gap_max "$2"; }
@@ -91,7 +91,10 @@ gaps() { tmux set -g @glow_gap_min "$1" \; set -g @glow_gap_max "$2"; }
 # no session color, in the bar's grey, whose glow is the grey's. Then the
 # light one cell wide and a cell a step, a sweep every 26 steps. Then a part
 # of seven cells, whose light leaves it one cell wide. Then all of it again
-# leftwards, the line mirrored. Each line is the way, the current window's
+# leftwards, the line mirrored, and outwards, the part's left half leftwards
+# and its right half rightwards, each light coming in at the middle, the
+# right half the longer when the part is odd. Each line is the way, the
+# current window's
 # number, the step and the cells in brackets. -u: the build has no UTF-8
 # locale, and tmux would print each ─ as _.
 steps=$(
@@ -128,6 +131,13 @@ steps=$(
   gaps 35 35
   tmux rename-window -t =1:2 bbb
   for q in 0 3 4 5; do step 2 "$q"; done
+  tmux rename-window -t =1:2 bb
+  way out
+  for q in 0 1 2 3 35; do step 2 "$q"; done
+  for q in 0 1 2 3; do step 1 "$q"; done
+  for q in 0 1 2 3; do step 3 "$q"; done
+  tmux rename-window -t =1:2 bbb
+  for q in 0 1 2 3 4; do step 2 "$q"; done
   tmux kill-server
 ) || true
 expected=$(
@@ -191,10 +201,28 @@ left 2 0 [ mmmm------+mmmm ]
 left 2 3 [ mmmm+##+---mmmm ]
 left 2 4 [ mmmm#+-----mmmm ]
 left 2 5 [ mmmm-------mmmm ]
+out 2 0 [ mmmm--++--mmmm ]
+out 2 1 [ mmmm+####+mmmm ]
+out 2 2 [ mmmm#+--+#mmmm ]
+out 2 3 [ mmmm------mmmm ]
+out 2 35 [ mmmm--++--mmmm ]
+out 1 0 [ -++-mmmmmmmmmm ]
+out 1 1 [ ####mmmmmmmmmm ]
+out 1 2 [ +--+mmmmmmmmmm ]
+out 1 3 [ ----mmmmmmmmmm ]
+out 3 0 [ mmmmmmmmmm-++- ]
+out 3 1 [ mmmmmmmmmm#### ]
+out 3 2 [ mmmmmmmmmm+--+ ]
+out 3 3 [ mmmmmmmmmm---- ]
+out 2 0 [ mmmm--++---mmmm ]
+out 2 1 [ mmmm+####+-mmmm ]
+out 2 2 [ mmmm#+--+##mmmm ]
+out 2 3 [ mmmm------+mmmm ]
+out 2 4 [ mmmm-------mmmm ]
 EOF
 )
 if [ "$steps" = "$expected" ]; then
-  ok "the glow runs along the current window's part of the line, rightwards and, mirrored, leftwards, lighter ─ between two half-lit ones, a few cells a step, the light as many cells wide, from where its first edge comes on to where its last leaves, then rests until the next sweep, over the ─ alone, under the first, a middle and the last window and a part of odd width, in the bar's grey for a session with no color"
+  ok "the glow runs along the current window's part of the line, rightwards, leftwards, mirrored, and outwards, a light from the middle to each end, lighter ─ between two half-lit ones, a few cells a step, the light as many cells wide, from where its first edge comes on to where its last leaves, then rests until the next sweep, over the ─ alone, under the first, a middle and the last window and a part of odd width, in the bar's grey for a session with no color"
 else
   fail "the line under windows a, bb and c, the way, the current one's number and the step, then the cells in brackets (m muted, - full color, + edge, # middle), were
 $steps
@@ -204,11 +232,13 @@ fi
 
 # Each sweep of the clock's 10 minutes, the ranges as tmux.conf sets them,
 # under window 2's part of six cells, each step as tmux expands the line:
-# a sweep in each slot of 40 steps, 150; each going right or left, coming in
-# at the left end or the right one, both ways 30 times or more; each at 2, 3
-# or 4 cells a step, the
+# a sweep in each slot of 40 steps, 150; each going right, left or out,
+# coming in at the left end, the right one or the middle, each way 25 times
+# or more; each at 2, 3 or 4 cells a step, the
 # light as many cells wide, its steps on the part as many as its speed gives
-# them (6 / speed + 2); each starting 25 to 55 steps after the one before it,
+# them (6 / speed + 2; 3 / speed + 2 outwards, its lights a half each, whose
+# speed the length alone tells); each starting 25 to 55 steps after the one
+# before it,
 # the last's next being the first's, the clock come round; and the speeds
 # and the gaps varying, every speed and ten gaps or more seen. The other
 # windows' parts stay as they are. Prints random, or what was seen. The
@@ -226,9 +256,11 @@ scan=$(
       rest = z == "------"
       if (!rest && (NR == 1 || was)) {
         start[++n] = NR - 1
-        if (z == "+-----") right++
-        else if (z == "-----+") left++
+        if (z == "+-----") way[n] = "right"
+        else if (z == "-----+") way[n] = "left"
+        else if (z == "--++--") way[n] = "out"
         else bad = bad " in" n
+        ways[way[n]]++
       }
       if (!rest) {
         steps[n]++
@@ -239,20 +271,24 @@ scan=$(
     END {
       for (i = 1; i <= n; i++) {
         v = wide[i]
-        speed[v]++
-        if (v < 2 || v > 4 || steps[i] != int(6 / v) + 2) bad = bad " sweep" i
+        if (way[i] == "out") {
+          if (steps[i] != 2 && steps[i] != 3) bad = bad " sweep" i
+        } else {
+          speed[v]++
+          if (v < 2 || v > 4 || steps[i] != int(6 / v) + 2) bad = bad " sweep" i
+        }
         gap = (i < n ? start[i + 1] : start[1] + 6000) - start[i]
         if (gap < 25 || gap > 55) bad = bad " gap" gap
         if (!(gap in gaps)) distinct++
         gaps[gap] = 1
       }
-      if (n == 150 && !bad && right >= 30 && left >= 30 && speed[2] && speed[3] && speed[4] && distinct >= 10) print "random"
-      else printf "%d sweeps, %d right %d left, speeds 2 3 4 %d %d %d times, %d gaps,%s\n", n, right, left, speed[2], speed[3], speed[4], distinct, bad
+      if (n == 150 && !bad && ways["right"] >= 25 && ways["left"] >= 25 && ways["out"] >= 25 && speed[2] && speed[3] && speed[4] && distinct >= 10) print "random"
+      else printf "%d sweeps, %d right %d left %d out, speeds 2 3 4 %d %d %d times, %d gaps,%s\n", n, ways["right"], ways["left"], ways["out"], speed[2], speed[3], speed[4], distinct, bad
     }'
   tmux kill-server
 ) || true
 if [ "$scan" = "random" ]; then
-  ok "each sweep goes its own way, right or left, at a speed of its own, 2 to 4 cells a step, and 2.5 to 5.5 s after the one before it, all three varying from one sweep to the next, one sweep a slot of 4 s all through the clock's 10 minutes"
+  ok "each sweep goes its own way, right, left or out from the middle, at a speed of its own, 2 to 4 cells a step, and 2.5 to 5.5 s after the one before it, all three varying from one sweep to the next, one sweep a slot of 4 s all through the clock's 10 minutes"
 else
   fail "the sweeps of the clock's 10 minutes under a part of six cells were: $scan"
 fi
