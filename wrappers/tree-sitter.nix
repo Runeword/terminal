@@ -6,7 +6,7 @@
 
 # A `tree-sitter` CLI wrapped so `tree-sitter highlight <file>` renders ANSI,
 # tree-sitter-accurate syntax colour with ZERO runtime compilation. Consumed by
-# the interactive search preview (sources/.config/shell/scripts/fm_preview.sh),
+# the interactive search preview (fm-query preview, packages/fm-query/preview.go),
 # which replaced its `bat` highlighter with this.
 #
 # Why this shape (established empirically against this pin, tree-sitter 0.26.11):
