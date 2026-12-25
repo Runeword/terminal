@@ -184,10 +184,11 @@ __flake_run_commit() {
       return 1
     fi
   fi
+  # --end-of-options: a ref that starts with - is no option of git log.
   # The repository reaches the preview through fzf's environment, never
   # spliced into its command, as in __update_flake_inputs.
   # shellcheck disable=SC2016 # the preview's shell expands it
-  rev=$(git -C "$repo" log --format='%H%x09%h %ad %s' --date=short "$tip" -- |
+  rev=$(git -C "$repo" log --format='%H%x09%h %ad %s' --date=short --end-of-options "$tip" -- |
     FLAKE_REPO=$repo fzf --reverse --no-separator --border none --cycle --height 70% \
       --info=inline:'' --header-first --prompt='  ' --header='enter: nix run' \
       --delimiter='\t' --with-nth=2.. --accept-nth=1 \
