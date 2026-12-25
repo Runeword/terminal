@@ -98,6 +98,13 @@ pkgs.symlinkJoin (finalAttrs: {
             inherit (pkgs) jq tmux;
           };
         };
+        tmux = {
+          description = "Outside tmux, the first session starts the tmux of this repo's flake, your checkout's main branch or else GitHub's, by Alt+T too, or the terminal's own when nix can't build it, while all else, and everything once a server runs, is the terminal's own, without nix, and a pane's tmux is its server's";
+          replacements = {
+            inherit zsh;
+            inherit (pkgs) tmux;
+          };
+        };
         git = {
           description = "The git pickers lay out, search and open their rows, on real repos through the real fzf where it matters, gpn creates a private GitHub repo only where it can push to it, gcl clones the clipboard's URL with pbpaste as with wl-paste, and gg opens a repo's GitHub page only where GitHub has the repo";
           replacements = {
