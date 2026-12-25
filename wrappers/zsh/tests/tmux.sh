@@ -132,10 +132,10 @@ else
 fi
 
 # In a pane, tmux is the server's, by its full path, which claude.bash takes.
-found=$(typed 'command -v tmux; TMUX=/tmp/tmux-test,1,0 zsh -f -c ". @zsh@/.config/shell/functions/tmux.sh; command -v tmux"' \
-  PATH="@zsh@/bin:$terminal_path" | paste -sd' ' -) || true
-if [ "$found" = "tmux @tmux@/bin/tmux" ]; then
+outside=$(typed 'command -v tmux') || true
+pane=$(typed 'command -v tmux' TMUX=/tmp/tmux-test,1,0) || true
+if [ "$outside" = tmux ] && [ "$pane" = "@tmux@/bin/tmux" ]; then
   ok "tmux is a function outside tmux, and the one on the PATH in a pane"
 else
-  fail "tmux outside tmux, then in a pane, is '$found'"
+  fail "tmux is '$outside' outside tmux and '$pane' in a pane"
 fi
