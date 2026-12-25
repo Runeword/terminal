@@ -1012,9 +1012,9 @@ fi
 # y, y2 and round to p, Ctrl+Shift+Tab twice back to y2, then y. Then
 # the two headers' lines, as each draws them: x2 open under x, and y
 # open under y2. A click on the first stack's first line opens x, and
-# M-w closes x and opens x2, the next pane. Once the lock is let go,
-# that stack, left with one pane, ends: x2 stays in the window, beside
-# p and the second stack's header and open pane.
+# M-w closes x and opens x2, the next pane, and ends that stack, left
+# with one pane: x2 stays in the window, beside p and the second
+# stack's header and open pane, before the lock is let go.
 through=$(
   PATH=@tmux@/bin:$PATH
   fresh
@@ -1100,22 +1100,22 @@ through=$(
     sleep 0.1
   done
   focused
-  kill "$holder"
   panes() { tmux list-panes -t =1:w -F '#{?@stack_members,H,#{pane_title}}' | paste -sd' ' -; }
-  for _ in $(seq 50); do
+  for _ in $(seq 20); do
     [ "$(panes)" = 'p x2 H y' ] && break
     sleep 0.1
   done
   panes
+  kill "$holder"
   @plainTmux@/bin/tmux -L outer kill-server
   tmux kill-server
 ) || true
 through=$(printf '%s\n' "$through" | tr '\n' ';')
 expected='x;x2;y;y2;p;y2;y; 1 x| 2 x2  2 y2| 1 y;x;x2;p x2 H y;'
 if [ "$through" = "$expected" ]; then
-  ok "Ctrl+Tab and Ctrl+Shift+Tab go through a pane and two stacks, a click on a title opens its pane and M-w closes the open one, each at once with the steps' lock held; the headers redraw without it, and a stack left with one pane ends once it is let go"
+  ok "Ctrl+Tab and Ctrl+Shift+Tab go through a pane and two stacks, a click on a title opens its pane and M-w closes the open one, and ends a stack left with one pane, each at once with the steps' lock held; the headers redraw without it"
 else
-  fail "Ctrl+Tab five times, then Ctrl+Shift+Tab twice, from a pane beside two stacks with the steps' lock held, the headers' lines, a click on the first stack's first title, M-w, then the window's panes once the lock is let go, left '$through', expected '$expected'"
+  fail "Ctrl+Tab five times, then Ctrl+Shift+Tab twice, from a pane beside two stacks with the steps' lock held, the headers' lines, a click on the first stack's first title, M-w, then the window's panes, left '$through', expected '$expected'"
 fi
 
 # The stack's steps take turns on their lock, and a holder that dies
@@ -1229,8 +1229,9 @@ fi
 # its binding runs @stack_close and right after the one before,
 # without waiting for the header's sync: M-W opens a, the pane before
 # b; M-W from a, the first, opens the pane after it, c, as b is out of
-# the stack at once; M-w opens d. The stack, left with one pane, then
-# ends: d stays in the window alone, and the stacks session goes.
+# the stack at once; M-w opens d and ends the stack, left with one pane:
+# d is alone in the window, and the stacks session gone, once its call
+# returns, with nothing to wait for.
 closed=$(
   PATH=@tmux@/bin:$PATH
   fresh
@@ -1254,38 +1255,38 @@ closed=$(
     key "$k"
     tmux display -p -t =1:w '#{pane_title}'
   done
-  panes() { tmux list-panes -t =1:w -F '#{?@stack_members,H,#{pane_title}}#{?@stack_head,+,}' | paste -sd' ' -; }
-  for _ in $(seq 50); do
-    [ "$(panes)" = d ] && break
-    sleep 0.1
-  done
-  panes
+  tmux list-panes -t =1:w -F '#{?@stack_members,H,#{pane_title}}#{?@stack_head,+,}' | paste -sd' ' -
   tmux list-sessions -F '#S' | paste -sd' ' -
   tmux kill-server
 ) || true
 closed=$(printf '%s\n' "$closed" | tr '\n' ';')
 if [ "$closed" = 'a;c;d;d;1;' ]; then
-  ok "M-W and M-w in a stack open the pane before or after the open one, the other way from the first or the last, one right after the other, and a stack left with one pane ends"
+  ok "M-W and M-w in a stack open the pane before or after the open one, the other way from the first or the last, one right after the other, and end a stack left with one pane in the call that closes the other"
 else
   fail "M-W from the second of four, then M-W, then M-w, each right after the other, the window's panes, then the sessions, left '$closed', expected 'a;c;d;d;1;'"
 fi
 
-# A stack's open pane that closes on its own gives way to the next one in
-# the redraw that drops it (@stack_mend), as when Ctrl+C twice closes the
-# claude leader cl stacked under the shell. Four panes stack, a to d, each
-# full of its letter, b open, and three close: b's program exits, and c
-# opens; c's fails, which keeps c there (remain-on-exit failed-key, as
-# claude.bash sets it) until a key, and d opens; d's exits, and a opens,
-# the stack's last, which ends it. What the client draws meanwhile is
-# recorded, then played back into a pane of its size an update at a time,
-# each shown by the first characters of its lines under the bar, once for
-# those alike in a row: t for the header's titles, - for the border under
-# them, P for "Pane is dead", _ for an empty line. The header's sync opened
-# the next pane before, and the client meanwhile drew the header as high as
-# the window, t_, then that pane in its lower half, t_-c, with tmux's error
-# over the bar: the window went blank for 60 to 90 ms. Then the window's
-# panes, as in the tests above, how many wait in the stacks session,
-# pane-border-indicators, and how many times tmux said it can't find a pane.
+# A stack's open pane that closes gives way to the next one in the redraw
+# that drops it: on its own (@stack_mend), as when Ctrl+C twice closes the
+# claude leader cl stacked under the shell, and by M-w (@stack_close). Four
+# panes stack, a to d, each full of its letter, b open, and three close on
+# their own: b's program exits, and c opens; c's fails, which keeps c there
+# (remain-on-exit failed-key, as claude.bash sets it) until a key, and d
+# opens; d's exits, and a opens, the stack's last, which ends it. Then e and
+# f stack under a, and M-w closes f, which opens e, then e, which ends that
+# stack. What the client draws each time is recorded, then played back into
+# a pane of its size an update at a time, each shown by the first characters
+# of its lines under the bar, with how many in a row start with each, once
+# for updates alike: t for the header's titles, - for the border under them,
+# P for "Pane is dead", _ for an empty line. The header's sync brought the
+# stack in line before, and the client drew what came first: with a pane
+# closed on its own, the header as high as the window, t4_12, then the next
+# pane in its lower half, with tmux's error over the bar, so that the window
+# went blank for 60 to 90 ms; with M-w, the next pane under a header a line
+# too high, t3-1e12, or one that had yet to go, t2-1a13, for 50 to 80 ms
+# before it jumped up. Then the window's panes, as in the tests above, how
+# many wait in the stacks session, pane-border-indicators, and how many
+# times tmux said it can't find a pane.
 gone=$(
   PATH=@tmux@/bin:$PATH
   fresh
@@ -1312,39 +1313,14 @@ gone=$(
   # The start of the client's last line.
   # shellcheck disable=SC2329 # until_ runs it
   last() { term capture-pane -p -t :0 | tail -n 1 | cut -c1; }
-  # Its lines under the bar, by their first characters.
-  screen() {
-    term -u capture-pane -p -t :play | tail -n +3 | sed 's/^─.*/-/; s/^ .*/t/; s/^$/_/' | cut -c1 | uniq | tr -d '\n'
-    echo
+  # A pane under the open one with <command>, once the client shows <letter>
+  # on its last line.
+  below() {
+    tmux-stack below "$(cur)" "$HOME" "$2"
+    until_ "$1" last >/dev/null
   }
-  until_ a last >/dev/null
-  tmux-stack below "$(cur)" "$HOME" "$(full b)"
-  b=$(cur)
-  # shellcheck disable=SC2016 # for the pane's shell to expand
-  tmux-stack below "$(cur)" "$HOME" "$(printf 'tmux set -p -t "$TMUX_PANE" remain-on-exit failed-key; %s exit 3' "$(full c)")"
-  until_ c last >/dev/null
-  tmux-stack below "$(cur)" "$HOME" "$(full d)"
-  until_ d last >/dev/null
-  tmux set -Fw -t "$(cur)" @stack_to "$b" \; run-shell -t "$(cur)" -C '#{E:@stack_go}'
-  until_ b last >/dev/null
-  sleep 0.5
-  term pipe-pane -t :0 "cat >'$HOME/drawn'"
-  tmux refresh-client -t "$client"
-  tmux wait-for -S end-b
-  until_ c last >/dev/null
-  tmux wait-for -S end-c
-  until_ P last >/dev/null
-  tmux send-keys -K -c "$client" x
-  until_ d last >/dev/null
-  tmux wait-for -S end-d
-  until_ a last >/dev/null
-  sleep 0.5
-  term pipe-pane -t :0
-  # The recording cut after each synchronized update, which -T sync has the
-  # client wrap every redraw in. The pane plays one, then its number as the
-  # pane's title, which says that tmux has read it.
-  mkdir "$HOME/updates"
-  awk -v RS='\033[[][?]2026l' -v to="$HOME/updates/" '{ f = to sprintf("%04d", NR); printf "%s%s", $0, RT >f; close(f) }' "$HOME/drawn"
+  # The pane that plays the recordings. It says it has read what it was
+  # given by its title, which comes after.
   tty=$(term new-window -d -n play -P -F '#{pane_tty}' "stty raw -echo; printf '\033]2;ready\007'; exec sleep 60")
   played() {
     for _ in $(seq 500); do
@@ -1353,17 +1329,61 @@ gone=$(
     done
   }
   played ready
-  # The first updates can come before the redraw refresh-client asked for,
-  # and leave the pane empty.
-  for update in "$HOME"/updates/*; do
-    n=${update##*/}
-    {
-      cat "$update"
-      printf '\033]2;%s\007' "$n"
-    } >"$tty"
-    played "$n"
-    screen
-  done | uniq | sed '1{/^_$/d;}' | paste -sd' ' -
+  screen() {
+    term -u capture-pane -p -t :play | tail -n +3 | sed 's/^─.*/-/; s/^ .*/t/; s/^$/_/' | cut -c1 | uniq -c | awk '{ printf "%s%d", $2, $1 }'
+    echo
+  }
+  # record <name>: what the client draws from here on, from a whole redraw.
+  record() {
+    sleep 0.5
+    mkdir "$HOME/$1"
+    term pipe-pane -t :0 "cat >'$HOME/$1.drawn'"
+    tmux refresh-client -t "$client"
+  }
+  # play <name>: the screens the recording shows, once it is stopped. It is
+  # cut after each synchronized update, which -T sync has the client wrap
+  # every redraw in. The first ones can come before the redraw record asks
+  # for, and leave the pane, cleared here, empty.
+  play() {
+    sleep 0.5
+    term pipe-pane -t :0
+    awk -v RS='\033[[][?]2026l' -v to="$HOME/$1/" '{ f = to sprintf("%04d", NR); printf "%s%s", $0, RT >f; close(f) }' "$HOME/$1.drawn"
+    printf '\033c' >"$tty"
+    for update in "$HOME/$1"/*; do
+      {
+        cat "$update"
+        printf '\033]2;%s\007' "$update"
+      } >"$tty"
+      played "$update"
+      screen
+    done | uniq | sed '1{/^_[0-9]*$/d;}' | paste -sd' ' -
+  }
+  until_ a last >/dev/null
+  below b "$(full b)"
+  b=$(cur)
+  # shellcheck disable=SC2016 # for the pane's shell to expand
+  below c "$(printf 'tmux set -p -t "$TMUX_PANE" remain-on-exit failed-key; %s exit 3' "$(full c)")"
+  below d "$(full d)"
+  tmux set -Fw -t "$(cur)" @stack_to "$b" \; run-shell -t "$(cur)" -C '#{E:@stack_go}'
+  until_ b last >/dev/null
+  record own
+  tmux wait-for -S end-b
+  until_ c last >/dev/null
+  tmux wait-for -S end-c
+  until_ P last >/dev/null
+  tmux send-keys -K -c "$client" x
+  until_ d last >/dev/null
+  tmux wait-for -S end-d
+  until_ a last >/dev/null
+  play own
+  below e "$(full e)"
+  below f "$(full f)"
+  record keys
+  tmux send-keys -K -c "$client" M-w
+  until_ e last >/dev/null
+  tmux send-keys -K -c "$client" M-w
+  until_ a last >/dev/null
+  play keys
   printf '%s|%s|%s\n' \
     "$(tmux list-panes -t =1:w -F '#{?@stack_members,H,#{?@stack_head,O,P}}#{pane_height}#{?pane_active,*,}' | paste -sd, -)" \
     "$(tmux list-panes -s -t =stacks -F x 2>/dev/null | wc -l | tr -d ' ')" "$(tmux show -wqv -t =1:w pane-border-indicators)"
@@ -1372,11 +1392,11 @@ gone=$(
   tmux kill-server
 ) || true
 gone=$(printf '%s\n' "$gone" | tr '\n' ';')
-expected='t-b t-c t-cP t-d a;P16*|0|;0;'
+expected='t4-1b11 t3-1c12 t3-1c11P1 t2-1d13 a16;t3-1f12 t2-1e13 a16;P16*|0|;0;'
 if [ "$gone" = "$expected" ]; then
-  ok "a stack's open pane that closes on its own, as its program exits or as a key closes one kept open on a failure, gives way to the next pane in the redraw that drops it, or to the stack's last alone in the window, with no error over the bar"
+  ok "a stack's open pane that closes, on its own, as its program exits or as a key closes one kept open on a failure, or by M-w, gives way to the next pane, or to the stack's last alone in the window, in the redraw that drops it, the header as high as its stack then, with no error over the bar"
 else
-  fail "a client that saw the open pane of a stack of four exit, then the next fail and a key close it, then the last exit, drew '$gone', expected '$expected' (each update's lines, then the window's panes, the folded ones, pane-border-indicators and tmux's errors)"
+  fail "a client that saw the open pane of a stack of four exit, then the next fail and a key close it, then the last exit, and M-w close the panes of a stack of three, drew '$gone', expected '$expected' (each update's lines, then the window's panes, the folded ones, pane-border-indicators and tmux's errors)"
 fi
 
 # A pane's title in a stack (@stack_title_format, which the header
