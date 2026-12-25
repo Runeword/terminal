@@ -3,7 +3,8 @@ package main
 // The log picker's file step (__git_log in .config/shell/functions/git.bash)
 // shows a commit's files as a tree: tree prints one fzf row per directory and
 // file of a revision's list, and tree-quote turns the rows fzf accepts back
-// into the shell words of the command the picker prints.
+// into the shell words of the command the picker prints. Of several commits,
+// logtree.go lists the files, a tree each.
 //
 // A row is two fields separated by 0x1f, NUL-terminated for fzf --read0:
 //
@@ -131,18 +132,21 @@ func visible(s string) string {
 	}, s)
 }
 
-// record is the row as the picker's fzf reads it (see the top of the file).
-func (r treeRow) record() string {
+// shown is the row as fzf shows it, its TREE field.
+func (r treeRow) shown() string {
 	var tree string
 	if r.lines != "" {
 		tree = treeLineColor + r.lines + colorReset
 	}
 	if r.isDir() {
-		tree += treeDirColor + visible(r.name) + colorReset
-	} else {
-		tree += visible(r.name)
+		return tree + treeDirColor + visible(r.name) + colorReset
 	}
-	return tree + "\x1f" + r.path + "\x00"
+	return tree + visible(r.name)
+}
+
+// record is the row as the picker's fzf reads it (see the top of the file).
+func (r treeRow) record() string {
+	return r.shown() + "\x1f" + r.path + "\x00"
 }
 
 // treeList returns the tree rows of the list of kind for rev, which must be a
@@ -156,6 +160,20 @@ func treeList(git func(args ...string) (string, error), kind, rev string) ([]tre
 		return nil, err
 	}
 	return treeRows(paths), nil
+}
+
+// rowIndices reads the indices fzf printed for the rows picked, each one of the
+// have rows it was given.
+func rowIndices(picked []string, have int) ([]int, error) {
+	indices := make([]int, len(picked))
+	for i, s := range picked {
+		n, err := strconv.Atoi(s)
+		if err != nil || n < 0 || n >= have {
+			return nil, fmt.Errorf("no row %q (have %d)", s, have)
+		}
+		indices[i] = n
+	}
+	return indices, nil
 }
 
 // treeQuote returns the shell words of the files among the rows whose indices
@@ -175,12 +193,12 @@ func treeQuote(git func(args ...string) (string, error), r io.Reader, kind, rev,
 	if err != nil {
 		return "", err
 	}
+	indices, err := rowIndices(picked, len(rows))
+	if err != nil {
+		return "", err
+	}
 	var words []string
-	for _, s := range picked {
-		n, err := strconv.Atoi(s)
-		if err != nil || n < 0 || n >= len(rows) {
-			return "", fmt.Errorf("no row %q (have %d)", s, len(rows))
-		}
+	for _, n := range indices {
 		if !rows[n].isDir() {
 			words = append(words, shellQuote(prefix+rows[n].path))
 		}
