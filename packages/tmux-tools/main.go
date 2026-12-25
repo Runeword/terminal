@@ -17,8 +17,9 @@
 //	                              share on screen, and the link under the
 //	                              copy-mode cursor, in the browser
 //	                              (tools/copy.conf)
-//	tmux-tools glow <step> ...    a sweep of the glow under a window that
-//	                              comes to the front, now (tools/status.conf)
+//	tmux-tools glow <step> ...    the plans of the glow under the current
+//	                              window, which tmux draws, and a sweep at
+//	                              once on a switch (tools/status.conf)
 //
 // tmux-tools <tool> <step> is its only name. Called as tmux-stack, the name
 // it had while it did only the stacks' steps, it is tmux-tools stack: this
@@ -39,7 +40,7 @@ const usage = `usage: tmux-tools stack <step> ...
        tmux-tools windows pick | shift <session> <client> <window> <last> <dir>
        tmux-tools search [list | preview <pane> <row> <rows> | jump <pane> [<line>]]
        tmux-tools copy dedent [<corners> [<client>]] | open-url <pane> <client>
-       tmux-tools glow kick <window> | now`
+       tmux-tools glow plan [<session>] | kick <session> | now`
 
 func main() {
 	// The program's own path, which a stack's header runs its steps from and
