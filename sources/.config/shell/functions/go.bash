@@ -50,9 +50,10 @@ EOF
 __go_dev_clean() {
   local bin="$HOME/terminal/.direnv/bin" f removed=""
   while IFS= read -r f; do
-    if [ "$(head -c 4 "$f")" = $'\177ELF' ]; then
-      rm -f "$f" && removed="$removed ${f##*/}"
-    fi
+    # ELF on Linux, Mach-O on macOS
+    case "$(head -c 4 "$f")" in
+      $'\177ELF' | $'\317\372\355\376') rm -f "$f" && removed="$removed ${f##*/}" ;;
+    esac
   done < <(find "$bin" -maxdepth 1 -type f 2>/dev/null)
   if [ -n "$removed" ]; then
     printf 'Removed dev builds:%s\n' "$removed"
