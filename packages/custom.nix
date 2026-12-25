@@ -9,9 +9,10 @@
     # TestStashApplyCmd runs the printed command in a real repo.
     nativeCheckInputs = [ pkgs.git ];
   })
-  # fzf-query matcher shared by fm_rg.sh and fm_preview.sh (interactive file
-  # search). Here so it lands in packages.tools and is on the interactive PATH
-  # inside the terminal, where fzf's reload/preview commands invoke it.
+  # fzf-query matcher of the interactive file search (fm_rg.sh), and the preview
+  # beside it and the file picker. Here so it lands in packages.tools and is on
+  # the interactive PATH inside the terminal, where fzf's reload/preview commands
+  # invoke it.
   (import ./fm-query { inherit pkgs; })
   # Splits a git diff into selectable hunks and reassembles a chosen subset into
   # a valid patch. Backs the interactive hunk pickers behind the grd/gru leader
