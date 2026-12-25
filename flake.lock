@@ -81,7 +81,8 @@
         "flake-utils": "flake-utils",
         "lefthook": "lefthook",
         "nixpkgs": "nixpkgs",
-        "permeance": "permeance"
+        "permeance": "permeance",
+        "tmux-boost": "tmux-boost"
       }
     },
     "systems": {
@@ -96,6 +97,26 @@
       "original": {
         "owner": "nix-systems",
         "repo": "default",
+        "type": "github"
+      }
+    },
+    "tmux-boost": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1798240256,
+        "narHash": "sha256-8sDz5noVpVCqOIXZzEIJK40mLbK6Y5YEINbCouNXDR4=",
+        "owner": "Runeword",
+        "repo": "tmux-boost",
+        "rev": "a8fc05fd3cf4fc445d3528957b5c1bb3b590ed1d",
+        "type": "github"
+      },
+      "original": {
+        "owner": "Runeword",
+        "repo": "tmux-boost",
         "type": "github"
       }
     }
