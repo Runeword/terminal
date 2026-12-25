@@ -489,7 +489,7 @@ func (s *server) chunkOf(paneID, r string) (p *pane, chunk, line int) {
 }
 
 // locate gives the line to land on, counted from the top of the pane's
-// history as tmux-tools search jump counts it, or nothing for the pane itself.
+// history as tmux-boost search jump counts it, or nothing for the pane itself.
 // The pane may have moved on since the search: its whole history is read
 // again, wrapped lines joined as that count joins them, and the line looked
 // for nearest where it was.
