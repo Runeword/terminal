@@ -101,47 +101,87 @@ else
   fail "gl given a commit lists the commits first, or the files of another, or starts Neovim's gl on a file other than the first picked, or by a path other than from the repo root"
 fi
 
-# Commits marked with Tab (--multi): their files in one list, each
-# commit's tree under a row of its own that no search matches (!^●),
-# and tree-quote gets the first pick of the first commit with one,
-# numbered from that commit's own first row, past the rows before it
-# (the stand-in picks the second and the fourth): Neovim's own gl
-# starts on all of the commits (GL_COMMITS), on that file (GL_PATH) in
-# its commit (GL_COMMIT).
-glm='. @zsh@/.config/shell/functions/git.bash
-  git() { case $1 in log) [ "$2" != --no-walk ] || printf "abc\37A\ndef\37D\n" ;; rev-parse) echo ../ ;; esac; }
-  git-hunk-pick() { case $1 in tree) printf "t\37%s\0" "$3" ;; paths) printf "x\0" ;; tree-quote) printf "%s<%s" "$3" "$(tr "\0" ,)" ;; esac; }
-  fzf() { case "$*" in *"search(!/\$ !^●)"*) cat >/dev/null; printf "1\n3\n" ;; *--multi*) printf "abc\ndef\n" ;; esac; }
-  EDITOR=ed __git_log'
-if [ "$(@zsh@/bin/zsh -f -c "$glm")" = "GL_OPEN=log GL_COMMIT=abc GL_COMMITS='abc def' GL_PATH=abc<0, ed" ]; then
-  ok "gl lists the files of the commits marked with Tab in one list, a row over each commit's, and starts Neovim's own gl on all of the commits, on the first file picked"
-else
-  fail "gl takes one commit only, or lists the files of several without a row over each that no search matches, or starts Neovim's own gl other than on all of the commits, on the first file picked"
-fi
-
-# A commit's subject is whatever its author wrote: git keeps a 0x1f in it,
-# which separates a row's fields here, so that the preview would hand git
-# show the text after it for its commit, an option even (--output=FILE
-# overwrites FILE). On a real repo, through the real git-hunk-pick, every
-# row of the commits marked with Tab still carries its commit's hash.
-mkdir -p "$HOME/gls" && (
-  cd "$HOME/gls" || exit 1
+# Commits marked with Tab (--multi), on a real repo through the real
+# git-hunk-pick: their files in one list, the newest commit first whatever
+# order they were marked in, each commit's tree under a row of its own, ●
+# with its hash and subject, that no search matches (!^●). Every row carries
+# its commit's hash, which the preview hands git show, and never text from a
+# subject: git keeps a 0x1f in one, which separates a row's fields, and what
+# follows it could be an option (--output=FILE overwrites FILE). Neovim's own
+# gl starts on all of the commits (GL_COMMITS), on the file picked (GL_PATH)
+# in its commit (GL_COMMIT): of several, on the first picked of the first
+# commit with one, and on none for a commit's row or a directory's. The
+# stand-in fzf marks the commits oldest first, then picks the rows numbered
+# in $PICK, from 0.
+mkdir -p "$HOME/glm/d/e" && (
+  cd "$HOME/glm" || exit 1
   # shellcheck disable=SC2030,SC2031 # each repo's identity, for its own subshell
   export GIT_CONFIG_NOSYSTEM=1 GIT_AUTHOR_NAME=a GIT_AUTHOR_EMAIL=a@x GIT_COMMITTER_NAME=a GIT_COMMITTER_EMAIL=a@x
   git() { @git@/bin/git "$@"; }
+  commit() { git add -A && GIT_COMMITTER_DATE=@$1 git commit -qm "$2"; }
   git init -q
-  echo 1 >f1 && git add f1 && git commit -qm "$(printf 'one\37--output=overwritten')"
-  echo 2 >f2 && git add f2 && git commit -qm two
+  echo 1 >d/e/x && echo 1 >d/y && echo 1 >"it's" && commit 1700000001 "$(printf 'one\37--output=overwritten')"
+  echo 2 >d/y && mkdir -p a/b/c && echo 1 >a/b/c/z && commit 1700000002 two
+  rm "it's" && commit 1700000003 three
 )
-gls='. @zsh@/.config/shell/functions/git.bash
-  fzf() { case "$*" in *"--accept-nth={n}"*) cat >"$HOME/gls-tree"; echo 1 ;; *) git log --format=%h ;; esac; }
+glm='. @zsh@/.config/shell/functions/git.bash
+  fzf() {
+    case "$*" in
+      *"search(!/\$ !^●)"*"--bind J:preview-down+preview-down,K:preview-up+preview-up"*)
+        cat >"$HOME/glm-tree"
+        case "$*" in *--print0*) print -rn -- "$PICK" | tr " " "\0" ;; *) print -r -- "$PICK" | tr " " "\n" ;; esac
+        ;;
+      *--id-nth=*) git log --reverse --format=%h ;;
+    esac
+  }
   COLUMNS=60 EDITOR=ed __git_log'
-(cd "$HOME/gls" && GIT_HUNK_PICK_LOG_FILL=0 PATH=@hunkPick@/bin:@git@/bin:$PATH @zsh@/bin/zsh -f -c "$gls" >/dev/null)
-if [ "$(@git@/bin/git -C "$HOME/gls" log -1 --format=%s HEAD~1)" = "$(printf 'one\37--output=overwritten')" ] &&
-  [ "$(tr '\0' '\n' <"$HOME/gls-tree" | awk -F '\037' '{ print $2 }' | sort -u)" = "$(@git@/bin/git -C "$HOME/gls" log --format=%h | sort)" ]; then
-  ok "gl hands the preview of the commits marked with Tab their hashes, never text from a commit's subject"
+glm_names=$(for n in 1 2 3; do printf 's/%s/C%s/g;' "$(@git@/bin/git -C "$HOME/glm" rev-parse --short "HEAD~$((3 - n))")" "$n"; done)
+# What gl prints with the rows numbered $1 picked, its commits named C1 to C3.
+glm_pick() {
+  (cd "$HOME/glm" && PICK=$1 GIT_HUNK_PICK_LOG_FILL=0 PATH=@hunkPick@/bin:@git@/bin:$PATH @zsh@/bin/zsh -f -c "$glm") | sed "$glm_names"
+}
+# The picks, then each one's commit and path: the rest of the line is the same.
+glm_picks=$(
+  for n in $(seq 0 12) "12 4" "11 10" "0 3 5"; do
+    printf '%s:%s\n' "$n" "$(glm_pick "$n" | sed "s/^GL_OPEN=log GL_COMMIT=\(C.\) GL_COMMITS='C3 C2 C1' GL_PATH=\(.*\) ed$/ \1 \2/")"
+  done
+)
+if [ "$(tr '\0\37' '\n|' <"$HOME/glm-tree" | sed "s/\x1b\[[0-9;]*m//g; $glm_names")" = "● C3 three|C3|
+it's|C3|it's
+● C2 two|C2|
+a/b/c/|C2|a/b/c/
+└╴z|C2|a/b/c/z
+d/|C2|d/
+└╴y|C2|d/y
+● C1 one --output=overwritten|C1|
+d/|C1|d/
+├╴e/|C1|d/e/
+│ └╴x|C1|d/e/x
+└╴y|C1|d/y
+it's|C1|it's" ]; then
+  ok "gl lists the files of the commits marked with Tab in one list, the newest first, a row over each commit's, every row with its commit's hash and never text from its subject"
 else
-  fail "gl hands the preview of the commits marked with Tab text from a commit's subject for its commit, an option even"
+  fail "gl lists the files of the commits marked with Tab in another order, without a row over each commit's, or with text from a subject for a commit, an option even: $(tr '\0\37' '\n|' <"$HOME/glm-tree")"
+fi
+if [ "$glm_picks" = "0:
+1: C3 'it'\\''s'
+2:
+3:
+4: C2 'a/b/c/z'
+5:
+6: C2 'd/y'
+7:
+8:
+9:
+10: C1 'd/e/x'
+11: C1 'd/y'
+12: C1 'it'\\''s'
+12 4: C2 'a/b/c/z'
+11 10: C1 'd/y'
+0 3 5:" ]; then
+  ok "gl starts Neovim's own gl on all of the commits marked with Tab, on the file picked in its commit, of several the first picked of the first commit with one, and on none for a commit's row or a directory's"
+else
+  fail "gl starts Neovim's own gl other than on all of the commits marked with Tab, on the file picked in its commit: $glm_picks"
 fi
 
 # Every command that holds a name holds it as it is, a backslash code in it
@@ -400,20 +440,15 @@ esac
 # With the search off, J/K scroll the preview of each of gl's steps
 # down and up 2 lines: the commits', then that of the files of the one
 # picked, or of the several marked with Tab (FZF_DEFAULT_OPTS switches
-# J/K with the search, as it does j/k). The stand-ins are glw's and
-# glm's, with an fzf that picks only when handed that binding.
+# J/K with the search, as it does j/k). The stand-ins are glw's, with an fzf
+# that picks only when handed that binding, as glm's does.
 gljk='. @zsh@/.config/shell/functions/git.bash
   git() { :; }
   git-hunk-pick() { case $1 in log-rows) echo abc ;; tree) echo row ;; tree-quote) tr -d "\0" ;; esac; }
   fzf() { case "$*" in *"--bind J:preview-down+preview-down,K:preview-up+preview-up"*) head -n 1 ;; esac; }
   EDITOR=ed __git_log'
-gljkm='. @zsh@/.config/shell/functions/git.bash
-  git() { case $1 in log) [ "$2" != --no-walk ] || printf "abc\37A\ndef\37D\n" ;; rev-parse) echo ../ ;; esac; }
-  git-hunk-pick() { case $1 in tree) printf "t\37%s\0" "$3" ;; paths) printf "x\0" ;; tree-quote) printf "%s<%s" "$3" "$(tr "\0" ,)" ;; esac; }
-  fzf() { case "$*" in *"--bind J:preview-down+preview-down,K:preview-up+preview-up"*) ;; *) return ;; esac; case "$*" in *"search(!/\$ !^●)"*) cat >/dev/null; printf "1\n3\n" ;; *--multi*) printf "abc\ndef\n" ;; esac; }
-  EDITOR=ed __git_log'
 if [ "$(@zsh@/bin/zsh -f -c "$gljk")" = "GL_OPEN=log GL_COMMIT=abc GL_PATH=row ed" ] &&
-  [ "$(@zsh@/bin/zsh -f -c "$gljkm")" = "GL_OPEN=log GL_COMMIT=abc GL_COMMITS='abc def' GL_PATH=abc<0, ed" ]; then
+  [ -n "$(glm_pick 4)" ]; then
   ok "with the search off, J/K scroll the preview of each of gl's steps down and up 2 lines: its commits', then their files', of one commit or of several"
 else
   fail "J/K do not scroll the preview of one of gl's steps: its commits', or their files', of one commit or of several"
@@ -445,16 +480,17 @@ fi
 
 # gcl (__git_clone) with no URL clones the clipboard's, which it reads
 # through __paste (utilities.sh), so through pbpaste on macOS, where there
-# is no wl-paste: a stand-in pbpaste is the only clipboard here. The
+# is no wl-paste: a stand-in pbpaste is the only clipboard here. It hands git
+# the URL after --, as a clipboard can hold anything, an option too. The
 # stand-in git says what it was handed and makes the clone's folder, which
 # gcl then changes into.
 gcl='. @zsh@/.config/shell/functions/utilities.sh
   . @zsh@/.config/shell/functions/git.bash
   pbpaste() { echo https://github.com/someone/repo.git; }
-  git() { printf "%s\n" "$*"; mkdir -p "$3"; }
+  git() { printf "%s\n" "$*"; mkdir -p "$4"; }
   __git_clone dev && pwd'
-cloned=$(@zsh@/bin/zsh -f -c "$gcl" 2>&1)
-if [ "$cloned" = "$(printf '%s\n%s' "clone https://github.com/someone/repo.git $HOME/dev/repo" "$HOME/dev/repo")" ]; then
+cloned=$(@zsh@/bin/zsh -f -c "$gcl" 2>&1) || :
+if [ "$cloned" = "$(printf '%s\n%s' "clone -- https://github.com/someone/repo.git $HOME/dev/repo" "$HOME/dev/repo")" ]; then
   ok "gcl with no URL clones the one pbpaste gives where there is no wl-paste, into a folder named after the repo under the one it is given, and changes into it"
 else
   fail "gcl with no URL and only pbpaste for a clipboard handed git, then ended in: $(printf '%s' "$cloned" | tr '\n' '|')"
