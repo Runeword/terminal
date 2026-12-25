@@ -47,28 +47,29 @@ func glowStep(ms int64) int64 {
 // (tools/status.conf), and the width of its current window's part of the
 // line, which a sweep has to cross before the next one starts.
 type glowSettings struct {
-	way                string // any, right, left, out or in
-	speedMin, speedMax int    // cells a second
-	gapMin, gapMax     int    // steps from one sweep's start to the next's
-	width              int    // cells
+	way                  string // any, right, left, out or in
+	speedMin, speedMax   int    // cells a second
+	switchMin, switchMax int    // cells a second, of the sweep a switch starts
+	gapMin, gapMax       int    // steps from one sweep's start to the next's
+	width                int    // cells
 }
 
 // glowInputs is the format that tmux expands, in a session, into the
 // fields readGlowSettings takes.
-const glowInputs = "#{@glow_way} #{@glow_speed_min} #{@glow_speed_max} #{@glow_gap_min} #{@glow_gap_max} #{w:#{E:@glow_line}}"
+const glowInputs = "#{@glow_way} #{@glow_speed_min} #{@glow_speed_max} #{@glow_switch_speed_min} #{@glow_switch_speed_max} #{@glow_gap_min} #{@glow_gap_max} #{w:#{E:@glow_line}}"
 
 // readGlowSettings takes the settings from glowInputs as tmux expanded it,
 // each that is missing or out of range as it is by default.
 func readGlowSettings(line string) glowSettings {
-	s := glowSettings{way: "any", speedMin: 5, speedMax: 40, gapMin: 25, gapMax: 55, width: 10}
+	s := glowSettings{way: "any", speedMin: 5, speedMax: 40, switchMin: 30, switchMax: 40, gapMin: 25, gapMax: 55, width: 10}
 	f := strings.Fields(line)
-	if len(f) != 6 {
+	if len(f) != 8 {
 		return s
 	}
 	if f[0] == "right" || f[0] == "left" || f[0] == "out" || f[0] == "in" {
 		s.way = f[0]
 	}
-	n := make([]int, 5)
+	n := make([]int, 7)
 	for i, v := range f[1:] {
 		n[i], _ = strconv.Atoi(v)
 	}
@@ -76,10 +77,13 @@ func readGlowSettings(line string) glowSettings {
 		s.speedMin, s.speedMax = n[0], n[1]
 	}
 	if n[2] >= 1 && n[3] >= n[2] {
-		s.gapMin, s.gapMax = n[2], n[3]
+		s.switchMin, s.switchMax = n[2], n[3]
 	}
-	if n[4] >= 0 {
-		s.width = n[4]
+	if n[4] >= 1 && n[5] >= n[4] {
+		s.gapMin, s.gapMax = n[4], n[5]
+	}
+	if n[6] >= 0 {
+		s.width = n[6]
 	}
 	return s
 }
@@ -95,9 +99,10 @@ type sweep struct {
 // glowSweeps are a session's sweeps from the step now on, round the clock. A
 // sweep starts every gapMin to gapMax steps, each its own way and speed,
 // speedMin to speedMax cells a second, or faster when that is too slow to
-// cross the part before the next one starts. A kick starts one now, a step
-// or two in, so that its light is on the part from its first step;
-// otherwise the line is still for up to a gap first.
+// cross the part before the next one starts. A kick starts one now, at
+// switchMin to switchMax cells a second, a step or two in, so that its light
+// is on the part from its first step; otherwise the line is still for up to
+// a gap first.
 func glowSweeps(now int, s glowSettings, kick bool, r *rand.Rand) []sweep {
 	var sweeps []sweep
 	start := now
@@ -106,8 +111,13 @@ func glowSweeps(now int, s glowSettings, kick bool, r *rand.Rand) []sweep {
 	}
 	for start < now+glowSteps {
 		sw := sweep{start: start, gap: s.gapMin + r.IntN(s.gapMax-s.gapMin+1), way: glowWay(s.way, r)}
-		sw.rate = glowFit(s.speedMin+r.IntN(s.speedMax-s.speedMin+1), s.width, sw.gap)
-		if kick && len(sweeps) == 0 {
+		low, high := s.speedMin, s.speedMax
+		switched := kick && len(sweeps) == 0
+		if switched {
+			low, high = s.switchMin, s.switchMax
+		}
+		sw.rate = glowFit(low+r.IntN(high-low+1), s.width, sw.gap)
+		if switched {
 			sw.lead = (10 + sw.rate - 1) / sw.rate
 		}
 		sweeps = append(sweeps, sw)
