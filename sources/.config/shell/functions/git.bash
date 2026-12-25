@@ -22,7 +22,10 @@ __git_require_repo() {
 
 # The git of every command the pickers print. --literal-pathspecs: git reads a
 # path after -- as a glob, so a picked foo[1].txt would also match foo1.txt (and
-# `git clean -fd` would remove both).
+# `git clean -fd` would remove both). A command that holds a name is printed with
+# printf, never echo: zsh's echo reads backslash codes, so the \x27 in a file
+# named a\x27;cmd;\x27b would close the name's quotes, and the leader key, which
+# runs what the pickers print, would run cmd.
 __git_cmd_prefix() {
   local toplevel git_dir cdup
   toplevel="$(git rev-parse --show-toplevel)" || return 1
@@ -351,7 +354,7 @@ __git_commit() {
   )
   local args
   args=$(__git_fzf_select changed '' "${preview[@]}")
-  [ "$args" != "" ] && echo "$git_cmd add -- $args && $git_cmd commit "
+  [ "$args" != "" ] && printf '%s\n' "$git_cmd add -- $args && $git_cmd commit "
 }
 
 __git_unstage() {
@@ -373,7 +376,7 @@ __git_untrack() {
   )
   local args
   args=$(__git_fzf_select staged '' "${preview[@]}")
-  [ "$args" != "" ] && echo "$git_cmd rm --cached -- $args"
+  [ "$args" != "" ] && printf '%s\n' "$git_cmd rm --cached -- $args"
 }
 
 __git_rm_untracked() {
@@ -387,7 +390,7 @@ __git_rm_untracked() {
   )
   local args
   args=$(__git_fzf_select untracked '' "${preview[@]}")
-  [ "$args" != "" ] && echo "$git_cmd clean -fd -- $args"
+  [ "$args" != "" ] && printf '%s\n' "$git_cmd clean -fd -- $args"
 }
 
 __git_ignore() {
@@ -416,7 +419,7 @@ __git_ignore() {
   # $cmd runs from the invocation cwd: prefix the root-relative paths.
   local args
   args=$(__git_fzf_select ignored "$(git rev-parse --show-cdup)" "${preview[@]}")
-  [ "$args" != "" ] && echo "$cmd $args"
+  [ "$args" != "" ] && printf '%s\n' "$cmd $args"
 }
 
 __git_diff() {
@@ -481,7 +484,7 @@ __git_diff() {
         --nth=3..-2 --accept-nth=..-4 --freeze-left=2 --freeze-right=1 |
       git-hunk-pick quote "$repo_cdup"
   )
-  [ "$args" != "" ] && echo "$open$EDITOR -- $args"
+  [ "$args" != "" ] && printf '%s\n' "$open$EDITOR -- $args"
 }
 
 __git_diff_branches() {
@@ -522,7 +525,7 @@ __git_diff_revs() {
     --header="side B: pick file in $rev_b")
   [ "$file_b" = "" ] && return
 
-  echo "$git_cmd diff $(__shell_quote "$rev_a:$file_a") $(__shell_quote "$rev_b:$file_b")"
+  printf '%s\n' "$git_cmd diff $(__shell_quote "$rev_a:$file_a") $(__shell_quote "$rev_b:$file_b")"
 }
 
 # Write a patch for staged, unstaged, or committed changes. Echoes the command
@@ -539,10 +542,10 @@ __git_patch() {
 
   case "${1:-staged}" in
     staged)
-      echo "$git_cmd diff --staged > staged.patch"
+      printf '%s\n' "$git_cmd diff --staged > staged.patch"
       ;;
     unstaged)
-      echo "$git_cmd diff > unstaged.patch"
+      printf '%s\n' "$git_cmd diff > unstaged.patch"
       ;;
     committed)
       local -a preview=(
@@ -557,7 +560,7 @@ __git_patch() {
       [ "$commit" = "" ] && return
       # Range start is exclusive, so <commit>~1 makes the picked commit itself
       # the first patch; -o writes the NNNN-*.patch files into ./patches.
-      echo "$git_cmd format-patch $commit~1 -o patches"
+      printf '%s\n' "$git_cmd format-patch $commit~1 -o patches"
       ;;
   esac
 }
@@ -784,6 +787,11 @@ __git_log() {
     local g h s n off picked start hashes=''
     files=0
     while IFS=$'\x1f' read -r h s; do
+      # A control character in the subject becomes a space, as in log-rows'
+      # rows: a 0x1f would end the row's first field there, and the preview
+      # would hand git show the rest of the subject for its commit, which can
+      # be an option (--output=FILE overwrites FILE).
+      s=${s//[[:cntrl:]]/ }
       n=$(($(git-hunk-pick tree commit "$h" </dev/null | tr -cd '\000' | wc -c)))
       files=$((files + $(git-hunk-pick paths commit "$h" </dev/null | tr -cd '\000' | wc -c)))
       groups+=("$h $n $s")
@@ -811,7 +819,7 @@ __git_log() {
         awk -v off="$off" -v n="$n" 'BEGIN { ORS = "\0" } $1 > off && $1 <= off + n { print $1 - off - 1; exit }' |
         git-hunk-pick tree-quote commit "$h")
       if [ -n "$start" ]; then
-        echo "GL_OPEN=log GL_COMMIT=$h GL_COMMITS='$hashes' GL_PATH=$start $EDITOR"
+        printf '%s\n' "GL_OPEN=log GL_COMMIT=$h GL_COMMITS='$hashes' GL_PATH=$start $EDITOR"
         return
       fi
       off=$((off + n + 1))
@@ -827,7 +835,7 @@ __git_log() {
   # gl.nvim, which GL_OPEN names), on its commit (GL_COMMIT): its files'
   # list, that file's change in it shown (GL_PATH)
   start=$(printf '%s\0' "${picked%%$'\n'*}" | git-hunk-pick tree-quote commit "$commit")
-  [ "$start" != "" ] && echo "GL_OPEN=log GL_COMMIT=$commit GL_PATH=$start $EDITOR"
+  [ "$start" != "" ] && printf '%s\n' "GL_OPEN=log GL_COMMIT=$commit GL_PATH=$start $EDITOR"
 }
 
 __git_install_lefthook() {
