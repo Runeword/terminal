@@ -380,7 +380,7 @@ let
       };
     };
     passthru.tests.glow = topic "glow" {
-      description = "The glow under the current window: lighter ─ between two half-lit ones run along the current window's part of the line under the window list, rightwards, leftwards, mirrored, outwards, a light from the part's middle to each end, or inwards, a light from each end to the middle, 5 to 40 cells a second, a step every 100 ms, the light as wide as the cells it passed in a step, one at least, from where its first edge comes onto the part to where its last leaves it, over the ─ alone, then the line rests until the next sweep, under the first, a middle and the last window, a part of odd width included, in the bar's grey for a session with no color, as each step expands with the clock pinned and as an attached client draws it with the clock running, the other windows' parts left as they are; each sweep its own way, right, left, out or in, at a speed of its own, 5 to 40 cells a second, some slow and some fast, and starting 2.5 to 5.5 s after the one before it, all three varying all through the clock's 10 minutes; a switch to a window, through the hook and tmux-tools, sweeping under it at once from its first steps, a kick keeping out a scheduled sweep within a slot of it; and the bar, drawn every 100 ms, measures the widths its label and pad are laid out from once a place it draws them, and the glow reads the clock and the part's width once a frame";
+      description = "The glow under the current window, which tmux-tools plans and tmux draws: each frame of a session's plan draws lighter ─ between two half-lit ones along the current window's part of the line under the window list, rightwards, leftwards, mirrored, outwards, a light from the part's middle to each end, or inwards, a light from each end to the middle, over the ─ alone, under the first, a middle and the last window, a part of odd width included, in the bar's grey for a session with no color, the line still for a still frame; a change to a setting of the glow plans every session but stacks anew, each sweep the setting's way, and a change to another option leaves the plans be; an attached client draws the sweeps on their own, the line still between two, the other windows' parts left as they are, and a switch to a window, through the hook and tmux-tools, sweeps under it at once, its light on the part from the first frame; and the bar, drawn every 100 ms, measures the widths its label and pad are laid out from once a place it draws them, and the glow reads the part's width and its frame once a frame";
       replacements = {
         tmux = tested;
         plainTmux = pkgs.tmux;
@@ -1495,14 +1495,15 @@ let
         # option, each title redrew every attached client in full. A pane of
         # session 1 that sets ten titles, then sends a query that puts the
         # last back, sends nothing to a client on session 2, from once that
-        # client has drawn: what tmux sent it stays put for 0.3 s. The glow's
-        # clock is pinned (@glow_clock), or its sweeps would redraw the
-        # client's bar as the titles come.
+        # client has drawn: what tmux sent it stays put for 0.3 s. The glow
+        # has no plan (@glow_plan, which tmux-tools writes, and this tmux
+        # has none on its PATH), or its sweeps would redraw the client's bar
+        # as the titles come.
         quiet=$(
           PATH=${tested}/bin:$PATH
           fresh
           q="printf '\033_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\033\\\\'"
-          tmux start-server \; set -g default-shell "$(command -v sh)" \; set -g @glow_clock 0 \; new-session -d -s 1 -n base 'sleep 60' \; \
+          tmux start-server \; set -g default-shell "$(command -v sh)" \; set -g @glow_plan - \; new-session -d -s 1 -n base 'sleep 60' \; \
             new-session -d -s 2 'sleep 60' \; set-hook -g client-attached 'wait-for -S attached'
           tmux new-window -d -t =1: -n t "tmux wait-for go; for i in 1 2 3 4 5 6 7 8 9 10; do printf '\033]2;Title %s\033\\\\' \$i; sleep 0.05; done; $q; echo done; sleep 60"
           ${pkgs.tmux}/bin/tmux -L outer -f /dev/null new-session -d -x 50 -y 10 'env -u TMUX tmux attach -t =2'
