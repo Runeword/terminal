@@ -182,6 +182,12 @@ if fcout=$(FCESC=1 fcrun "$TMPDIR/fcnone" github:owner/name) && [ -z "$fcout" ] 
 else
   fail "fc runs something after escape in its picker, or leaves its clone: $fcout $(ls -A "$TMPDIR/fcrun")"
 fi
+if fcout=$(fcrun "$TMPDIR/fcnone" "git+file://$fcrepo?ref=--output=$TMPDIR/fcwritten") && [ -z "$fcout" ] &&
+  [ ! -e "$TMPDIR/fcwritten" ] && grep -q "bad revision" "$TMPDIR/fc.err"; then
+  ok "fc runs nothing for a ref= that starts with -, which git log reads as a revision, not an option"
+else
+  fail "fc hands git log a ref= as an option, or runs something for it: $fcout $(cat "$TMPDIR/fc.err")"
+fi
 if fcout=$(fcrun "$TMPDIR/fcnone" nixpkgs); then
   fail "fc runs a flake whose commits it can't list: $fcout"
 elif [ -z "$fcout" ] &&
