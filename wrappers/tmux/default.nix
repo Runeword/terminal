@@ -148,11 +148,11 @@ let
   # channel at 66% (dim, below), with the chroma that leaves cut to half
   # (chroma), in OKLab, its lightness kept: greyer, not only darker. Then the
   # glow's (status-format[1]), picked the same way: @color_glow, the middle of
-  # its band, the color taken 85% of the way to white in OKLab (glow), its
-  # lightness and its chroma alike, all but white with a hint of the color, so
-  # that the light stands out of the thin line at a glance; and
-  # @color_glow_edge, either side of it, half the way (edge). The smoke test
-  # checks tmux.conf's against it.
+  # its band, the color taken half the way to white in OKLab (glow), its
+  # lightness and its chroma alike, about as much lighter as the shimmer of
+  # Claude's spinner is than its orange; and @color_glow_edge, either side of
+  # it, a quarter of the way (edge). The smoke test checks tmux.conf's against
+  # it.
   paletteColors = pkgs.writeText "tmux-palette.awk" ''
     function hex(s,    v, i) {
       v = 0
@@ -214,7 +214,7 @@ let
       for (j = NR - 1; j >= 1; j--) s = sprintf("#{?#{==:#{@color},%s},%s,%s}", c[j], made(f, c[j], t), s)
       return s
     }
-    BEGIN { pi = atan2(0, -1); n = 24; lo = 0.4; dim = 0.66; chroma = 0.5; glow = 0.85; edge = 0.5 }
+    BEGIN { pi = atan2(0, -1); n = 24; lo = 0.4; dim = 0.66; chroma = 0.5; glow = 0.5; edge = 0.25 }
     { c[NR] = $1 }
     END {
       for (j = 1; j <= NR; j++) {
