@@ -7,8 +7,9 @@
 # line under the window list: on a switch, lighter ─ between two half-lit
 # ones that sweep along it, one way or the other, from its middle out to
 # both ends or from both ends in to the middle; then, now and then, light
-# that comes out of the part's middle, brighter there than further out, and
-# fades back as it spreads, a pulse, the line still between two.
+# that comes out of the part's middle, brighter there than further out, its
+# ends going into shadow the while, and fades back as it spreads, a pulse,
+# the line still between two.
 # tmux-tools plans them (packages/tmux-tools/glow.go, whose tests check the
 # plans: a kick's sweep at once, its way and speed, the pulses' lengths and
 # rests, the plan set again without the sweep), a frame for each 100 ms step
@@ -44,12 +45,14 @@ serve() {
 # styles) or as a client draws it (SGR), each cell as a character: m in the
 # session's muted color, - at its full color, the glow's light in tenths, 1
 # to 9, but + for half of it, a sweep's band's edges, and # for all of it,
-# its middle, a space as is, and ? in any other color. The colors are those
-# tmux gives session 1.
+# its middle, its shadow in tenths of the way to the muted color, A to I, a
+# space as is, and ? in any other color. The colors are those tmux gives
+# session 1.
 cells() {
-  awk -v colors="$(tmux display -p -t =1: '#{E:@color_muted} #{E:@color_glow0} #{E:@color_glow1} #{E:@color_glow2} #{E:@color_glow3} #{E:@color_glow4} #{E:@color_glow5} #{E:@color_glow6} #{E:@color_glow7} #{E:@color_glow8} #{E:@color_glow9} #{E:@color_glow10}')" '
+  awk -v colors="$(tmux display -p -t =1: '#{E:@color_muted} #{E:@color_glow0} #{E:@color_glow1} #{E:@color_glow2} #{E:@color_glow3} #{E:@color_glow4} #{E:@color_glow5} #{E:@color_glow6} #{E:@color_glow7} #{E:@color_glow8} #{E:@color_glow9} #{E:@color_glow10} #{E:@color_dim1} #{E:@color_dim2} #{E:@color_dim3} #{E:@color_dim4} #{E:@color_dim5} #{E:@color_dim6} #{E:@color_dim7} #{E:@color_dim8} #{E:@color_dim9}')" '
     BEGIN {
       split(colors, c, " ")
+      for (k = 1; k <= 9; k++) cell[c[k + 12]] = substr("ABCDEFGHI", k, 1)
       cell[c[1]] = "m"
       for (k = 0; k <= 10; k++) cell[c[k + 2]] = k == 0 ? "-" : k == 5 ? "+" : k == 10 ? "#" : k
     }
@@ -84,12 +87,13 @@ cells() {
 
 # The frames as tmux draws them under the current window, session 1's plan
 # pinned to one frame: "0", the line still, and anything that is no frame
-# too; a pulse's light, its halves' cells in tenths of the light (h to q)
-# either side of the middle, the rest of the part at full color, a half
-# longer than the part's cut to it about the middle, and halves planned for
-# a part of odd width drawn the same either side of the middle on an even
-# one, and the other way round; then a sweep's way, the cell its front edge
-# is on and the light's width. Under window 2, between the other two, its part six
+# too; a pulse's light, its halves' cells either side of the middle, lit (h
+# to q), at full color (r) or in shadow (H to Q), the rest of the part in
+# the shade the frame gives first, at full color or in shadow, a half longer
+# than the part's cut to it about the middle, and halves planned for a part
+# of odd width drawn the same either side of the middle on an even one, and
+# the other way round; then a sweep's way, the cell its front edge is on and
+# the light's width. Under window 2, between the other two, its part six
 # cells: the band coming in rightwards, crossing, leaving and gone, the light
 # two cells wide, one, or two with one cell lit half; leftwards, the line
 # mirrored; outwards, from the middle to both ends, and inwards, from both
@@ -105,15 +109,15 @@ drawn=$(
     tmux set -t =1: @glow_plan "$2" \; select-window -t "=1:$1"
     printf '%s %s [%s]\n' "$1" "$2" "$(tmux -u display -p -t =1: '#{E:status-format[1]}' | cells)"
   }
-  for f in 0 - 7 gjlq.qlj gq.q ghijklmnopq.qponmlkjih gjl.qlj g.h; do draw 2 "$f"; done
+  for f in 0 - 7 grjlq.qlj grq.q gNq.q gNJjq.qjJ grhijklmnopq.qponmlkjih grjl.qlj gr.h gHrh.hr; do draw 2 "$f"; done
   for f in r0.1 r2.2 r4.2 r6.2 r8.2 r10.2 r1.1 r3.2; do draw 2 "$f"; done
   for f in l0.1 l2.2 l6.2 o0.1 o2.2 o4.2 o6.2 i0.1 i2.2 i4.2 i6.2; do draw 2 "$f"; done
-  for f in gpq.qp r0.1 r2.2 l2.2 o2.2 i2.2; do draw 1 "$f"; done
-  for f in gpq.qp r2.2 l2.2 o4.2 i4.2; do draw 3 "$f"; done
+  for f in grpq.qp r0.1 r2.2 l2.2 o2.2 i2.2; do draw 1 "$f"; done
+  for f in grpq.qp r2.2 l2.2 o4.2 i4.2; do draw 3 "$f"; done
   tmux rename-window -t =1:2 bbb
-  for f in gnp.qpn gjlq.qlj r6.2 r8.2 l8.2 o2.2 o4.2 o6.2 i2.2 i4.2 i6.2; do draw 2 "$f"; done
+  for f in grnp.qpn grjlq.qlj gNjq.qj r6.2 r8.2 l8.2 o2.2 o4.2 o6.2 i2.2 i4.2 i6.2; do draw 2 "$f"; done
   tmux rename-window -t =1:2 bb \; set -u -t =1: @color
-  draw 2 gjlq.qlj
+  draw 2 grjlq.qlj
   draw 2 r2.2
   tmux kill-server
 ) || true
@@ -122,11 +126,14 @@ expected=$(
 2 0 [ mmmm------mmmm ]
 2 - [ mmmm------mmmm ]
 2 7 [ mmmm------mmmm ]
-2 gjlq.qlj [ mmmm3+##+3mmmm ]
-2 gq.q [ mmmm--##--mmmm ]
-2 ghijklmnopq.qponmlkjih [ mmmm89##98mmmm ]
-2 gjl.qlj [ mmmm3+##+3mmmm ]
-2 g.h [ mmmm--11--mmmm ]
+2 grjlq.qlj [ mmmm3+##+3mmmm ]
+2 grq.q [ mmmm--##--mmmm ]
+2 gNq.q [ mmmmGG##GGmmmm ]
+2 gNJjq.qjJ [ mmmmC3##3Cmmmm ]
+2 grhijklmnopq.qponmlkjih [ mmmm89##98mmmm ]
+2 grjl.qlj [ mmmm3+##+3mmmm ]
+2 gr.h [ mmmm--11--mmmm ]
+2 gHrh.hr [ mmmmA-11-Ammmm ]
 2 r0.1 [ mmmm+-----mmmm ]
 2 r2.2 [ mmmm##+---mmmm ]
 2 r4.2 [ mmmm-+##+-mmmm ]
@@ -146,19 +153,20 @@ expected=$(
 2 i2.2 [ mmmm##++##mmmm ]
 2 i4.2 [ mmmm-+##+-mmmm ]
 2 i6.2 [ mmmm------mmmm ]
-1 gpq.qp [ 9##9mmmmmmmmmm ]
+1 grpq.qp [ 9##9mmmmmmmmmm ]
 1 r0.1 [ +---mmmmmmmmmm ]
 1 r2.2 [ ##+-mmmmmmmmmm ]
 1 l2.2 [ -+##mmmmmmmmmm ]
 1 o2.2 [ ####mmmmmmmmmm ]
 1 i2.2 [ ####mmmmmmmmmm ]
-3 gpq.qp [ mmmmmmmmmm9##9 ]
+3 grpq.qp [ mmmmmmmmmm9##9 ]
 3 r2.2 [ mmmmmmmmmm##+- ]
 3 l2.2 [ mmmmmmmmmm-+## ]
 3 o4.2 [ mmmmmmmmmm+--+ ]
 3 i4.2 [ mmmmmmmmmm-++- ]
-2 gnp.qpn [ mmmm-79#97-mmmm ]
-2 gjlq.qlj [ mmmm-3+#+3-mmmm ]
+2 grnp.qpn [ mmmm-79#97-mmmm ]
+2 grjlq.qlj [ mmmm-3+#+3-mmmm ]
+2 gNjq.qj [ mmmmGG3#3GGmmmm ]
 2 r6.2 [ mmmm---+##+mmmm ]
 2 r8.2 [ mmmm-----+#mmmm ]
 2 l8.2 [ mmmm#+-----mmmm ]
@@ -168,14 +176,14 @@ expected=$(
 2 i2.2 [ mmmm##+-+##mmmm ]
 2 i4.2 [ mmmm-+###+-mmmm ]
 2 i6.2 [ mmmm---+---mmmm ]
-2 gjlq.qlj [ mmmm3+##+3mmmm ]
+2 grjlq.qlj [ mmmm3+##+3mmmm ]
 2 r2.2 [ mmmm##+---mmmm ]
 EOF
 )
 if [ "$drawn" = "$expected" ]; then
-  ok "the glow's frames draw under the current window's part of the line: the part still, or lit about its middle, in tenths of the light, or lighter ─ between two half-lit ones, rightwards, leftwards, mirrored, outwards, a light from the middle to each end, and inwards, a light from each end to the middle, over the ─ alone, under the first, a middle and the last window and a part of odd width, in the bar's grey for a session with no color"
+  ok "the glow's frames draw under the current window's part of the line: the part still, or lit about its middle, in tenths of the light, its ends in shadow, or lighter ─ between two half-lit ones, rightwards, leftwards, mirrored, outwards, a light from the middle to each end, and inwards, a light from each end to the middle, over the ─ alone, under the first, a middle and the last window and a part of odd width, in the bar's grey for a session with no color"
 else
-  fail "the line under windows a, bb and c, the current one's number and the frame, then the cells in brackets (m muted, - full color, 1 to 9 the light in tenths, + half of it, # all of it), were
+  fail "the line under windows a, bb and c, the current one's number and the frame, then the cells in brackets (m muted, - full color, 1 to 9 the light in tenths, + half of it, # all of it, A to I the shadow in tenths), were
 $drawn
 expected
 $expected"
@@ -244,10 +252,9 @@ fi
 # which comes to the session as a switch does and so sweeps first (below).
 # Window 2's part, six cells, the other parts muted as they are: in each
 # sample, the same either side of the middle and no lighter further out;
-# each pulse comes up to nine tenths of the light at the middle or more,
-# lights more cells as it goes than it started on, and goes back to the line
-# still, two of them or more. Prints pulses, or the cells of the samples, one
-# change a line.
+# each pulse comes up to nine tenths of the light at the middle or more, its
+# ends in shadow the while, and goes back to the line still, two of them or
+# more. Prints pulses, or the cells of the samples, one change a line.
 pulses=$(
   PATH=$tools
   serve select-window -t =1:2 \; set-hook -g client-attached 'wait-for -S attached'
@@ -261,7 +268,15 @@ pulses=$(
     @plainTmux@/bin/tmux -L term -u capture-pane -e -p -S 1 -E 1 | cells | sed 's/^ *//; s/ *$//'
     sleep 0.05
   done | uniq | awk '
-    BEGIN { for (k = 1; k <= 9; k++) level[k] = k; level["-"] = 0; level["+"] = 5; level["#"] = 10 }
+    BEGIN {
+      for (k = 1; k <= 9; k++) {
+        level[k] = k
+        level[substr("ABCDEFGHI", k, 1)] = -k
+      }
+      level["-"] = 0
+      level["+"] = 5
+      level["#"] = 10
+    }
     {
       seen = seen $0 "\n"
       if ($0 !~ /^mmmm.{6}mmmm$/) { bad = 1; next }
@@ -274,13 +289,12 @@ pulses=$(
       }
       if (v[1] != v[6] || v[2] != v[5] || v[3] != v[4] || v[1] > v[2] || v[2] > v[3]) bad = 1
       if (!lit) {
-        if (first) { if (top >= 9 && most > first) pulses++; else bad = 1 }
-        first = top = most = 0
+        if (top) { if (top >= 9 && shade) pulses++; else bad = 1 }
+        top = shade = 0
         still = 1
         next
       }
-      if (!first) first = lit
-      if (lit > most) most = lit
+      if (v[1] < 0) shade = 1
       if (v[3] > top) top = v[3]
     }
     END { if (!bad && still && pulses >= 2) print "pulses"; else printf "%s", seen }'
@@ -288,9 +302,9 @@ pulses=$(
   tmux kill-server
 ) || true
 if [ "$pulses" = "pulses" ]; then
-  ok "an attached client draws the glow's pulses, light out of the middle of the current window's part, the same either side and no lighter further out, brightening to all but all of the light and spreading, then gone, the line still between two, the other windows' parts left as they are"
+  ok "an attached client draws the glow's pulses, light out of the middle of the current window's part, the same either side and no lighter further out, brightening to all but all of the light, its ends in shadow the while, then gone, the line still between two, the other windows' parts left as they are"
 else
-  fail "the line under windows a, bb and c, sampled on an attached client for 4 s, one change a line (m muted, - full color, 1 to 9 the light in tenths, + half of it, # all of it), was
+  fail "the line under windows a, bb and c, sampled on an attached client for 4 s, one change a line (m muted, - full color, 1 to 9 the light in tenths, + half of it, # all of it, A to I the shadow in tenths), was
 $pulses"
 fi
 
@@ -304,8 +318,10 @@ fi
 # its light on the part (the band's second frame, or its third where
 # tmux-tools took a step to write the plan), then go forward to the line
 # still. Then the plan has no sweep left: tmux-tools set it again without
-# it, so that it doesn't come round. Prints swept and settled, or what was
-# seen.
+# it, so that it doesn't come round. Then a label for another window leaves
+# the plan be, and a label for the current window, or a new name, has
+# tmux-tools plan it anew (another token), for the width its part has then.
+# Prints swept, settled and how each change left the plan, or what was seen.
 switched=$(
   PATH=$tools
   serve set-hook -g client-attached 'wait-for -S attached'
@@ -335,12 +351,31 @@ switched=$(
     END { if (first >= 2 && first <= 3 && at <= 17 && !bad) print "swept"; else printf "%s", seen }'
   left=$(tmux show -v -t =1: @glow_plan | sed 's/^#{A://; s/}$//' | tr ',' '\n' | grep -c '^[rloi]')
   [ "$left" = 0 ] && echo settled || echo "a sweep of $left frames left in the plan"
+  # anew WHAT COMMAND…: runs the tmux command, then waits up to 2 s for
+  # another token, and says whether one came.
+  anew() {
+    what=$1
+    shift
+    token=$(tmux show -v -t =1: @glow_token)
+    tmux "$@"
+    for _ in $(seq 20); do
+      [ "$(tmux show -v -t =1: @glow_token)" != "$token" ] && break
+      sleep 0.1
+    done
+    if [ "$(tmux show -v -t =1: @glow_token)" != "$token" ]; then echo "$what: planned anew"; else echo "$what: the same"; fi
+  }
+  anew "another window's label" set -w -t =1:1 @wlabel other
+  anew "its label" set -w -t =1:2 @wlabel label
+  anew "its name" rename-window -t =1:2 renamed
   @plainTmux@/bin/tmux -L term kill-server
   tmux kill-server
 ) || true
 if [ "$switched" = "swept
-settled" ]; then
-  ok "a switch to a window stills the line and sweeps under the window at once, its light on the part from the first frame, and the plan keeps no sweep once it is over"
+settled
+another window's label: the same
+its label: planned anew
+its name: planned anew" ]; then
+  ok "a switch to a window stills the line and sweeps under the window at once, its light on the part from the first frame, and the plan keeps no sweep once it is over; the current window's new label or name plans the glow anew, another window's does not"
 else
   fail "window 2's part, sampled every 30 ms from a switch to it (the sample, then m muted, - full color, + edge, # middle), then the plan, was
 $switched"
