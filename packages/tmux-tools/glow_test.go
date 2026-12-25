@@ -153,35 +153,56 @@ func TestGlowKick(t *testing.T) {
 	}
 }
 
-// A pulse's light: none at its first step, up to all of the band's light in
-// the middle and back, eased on a cosine.
-func TestGlowLevel(t *testing.T) {
-	levels := func(steps int) []int {
-		l := make([]int, steps)
-		for q := range l {
-			l[q] = glowLevel(q, steps)
-		}
-		return l
-	}
-	for steps, want := range map[int][]int{
-		4:  {0, 5, 10, 5},
-		8:  {0, 1, 5, 9, 10, 9, 5, 1},
-		20: {0, 0, 1, 2, 3, 5, 7, 8, 9, 10, 10, 10, 9, 8, 7, 5, 3, 2, 1, 0},
-	} {
-		if got := levels(steps); !slices.Equal(got, want) {
-			t.Errorf("a pulse of %d steps: %v, want %v", steps, got, want)
+// A pulse's light, as an entry: none at its first step; then light out of
+// the middle of the part, brightest there and less each cell out, coming up
+// to all of the band's light and back down, spreading the while. A part of
+// six cells through a pulse of 20 steps, as awk works it out; and on parts
+// of any width, the two halves the same about the middle, darker each cell
+// out, as many cells as the half at most, the middle at all of the light
+// halfway through, and, on a part of eight cells or more, more cells lit then
+// than a quarter of the way.
+func TestGlowLight(t *testing.T) {
+	want := strings.Fields("0 0 gh.h ghi.ih ghij.jih ghjl.ljh gikn.nki gilo.oli gjmp.pmj gjnq.qnj gknq.qnk gknq.qnk gknp.pnk gkmo.omk gjln.nlj gjkl.lkj gijj.jji ghii.iih ghhh.hhh 0")
+	for q, w := range want {
+		if got := glowLight(q, 20, 6); got != w {
+			t.Errorf("glowLight(%d, 20, 6) = %q, want %q", q, got, w)
 		}
 	}
-	for steps := 4; steps <= 40; steps++ {
-		l := levels(steps)
-		for q, v := range l {
-			rising, falling := q > 0 && q <= steps/2, q > (steps+1)/2
-			if v < 0 || v > 10 || (rising && v < l[q-1]) || (falling && v > l[q-1]) {
-				t.Fatalf("a pulse of %d steps: %v", steps, l)
+	entry := regexp.MustCompile(`^(0|g([h-q]*)\.([h-q]*))$`)
+	for width := 1; width <= 40; width++ {
+		for _, steps := range []int{4, 15, 20, 25} {
+			lit := make([]int, steps)
+			for q := range steps {
+				e := glowLight(q, steps, width)
+				m := entry.FindStringSubmatch(e)
+				if m == nil {
+					t.Fatalf("glowLight(%d, %d, %d) = %q", q, steps, width, e)
+				}
+				left, right := []byte(m[2]), m[3]
+				slices.Reverse(left)
+				mirror := right
+				if width%2 != 0 && mirror != "" {
+					mirror = mirror[1:]
+				}
+				if string(left) != mirror || len(left) > width/2 || len(right) > width-width/2 {
+					t.Fatalf("glowLight(%d, %d, %d) = %q: the halves", q, steps, width, e)
+				}
+				for i := 1; i < len(right); i++ {
+					if right[i] > right[i-1] {
+						t.Fatalf("glowLight(%d, %d, %d) = %q: lighter further out", q, steps, width, e)
+					}
+				}
+				if q == 0 && e != "0" {
+					t.Errorf("glowLight(0, %d, %d) = %q, want none", steps, width, e)
+				}
+				lit[q] = len(left) + len(right)
+				if q == steps/2 && !strings.HasPrefix(right, "q") {
+					t.Errorf("glowLight(%d, %d, %d) = %q: the middle short of all the light", q, steps, width, e)
+				}
 			}
-		}
-		if top := slices.Max(l); top < 9 || (steps%2 == 0 && top != 10) {
-			t.Errorf("a pulse of %d steps comes up to %d: %v", steps, top, l)
+			if width >= 8 && steps >= 15 && lit[steps/2] <= lit[steps/4] {
+				t.Errorf("a pulse of %d steps on %d cells lights %d cells a quarter of the way and %d halfway", steps, width, lit[steps/4], lit[steps/2])
+			}
 		}
 	}
 }
@@ -226,10 +247,10 @@ func TestGlowPulses(t *testing.T) {
 }
 
 // The plan: an entry a step, by the clock's step, round from now; the
-// sweep's frames from its lead on, the pulses' light, and "0" between, a
-// pulse cut short where the plan comes round to the sweep.
+// sweep's frames from its lead on, the pulses' light on the part, and "0"
+// between, a pulse cut short where the plan comes round to the sweep.
 func TestGlowPlan(t *testing.T) {
-	now := 5990
+	now, width := 5990, 6
 	sw := sweep{start: 5990, lead: 1, steps: 5, rate: 20, way: 'r'}
 	pulses := []pulse{{start: 5998, steps: 4}, {start: 6010, steps: 8}, {start: 11985, steps: 8}}
 	want := map[int]string{
@@ -239,34 +260,29 @@ func TestGlowPlan(t *testing.T) {
 		5993: "r8.2",
 		5994: "0",
 		5997: "0",
-		5998: "0",
-		5999: "5",
-		0:    "10",
-		1:    "5",
+		5998: glowLight(0, 4, width),
+		5999: glowLight(1, 4, width),
+		0:    glowLight(2, 4, width),
+		1:    glowLight(3, 4, width),
 		2:    "0",
 		9:    "0",
-		10:   "0",
-		11:   "1",
-		12:   "5",
-		13:   "9",
-		14:   "10",
-		15:   "9",
-		16:   "5",
-		17:   "1",
+		10:   glowLight(0, 8, width),
+		14:   glowLight(4, 8, width),
+		17:   glowLight(7, 8, width),
 		18:   "0",
-		5985: "0",
-		5986: "1",
-		5987: "5",
-		5988: "9",
-		5989: "10",
+		5985: glowLight(0, 8, width),
+		5989: glowLight(4, 8, width),
 	}
-	valid := regexp.MustCompile(`^([0-9]|10|[rloi][0-9]+\.[0-9]+)$`)
+	if want[0] == "0" || want[14] == "0" || want[5989] == "0" {
+		t.Fatalf("the pulses light nothing: %v", want)
+	}
+	valid := regexp.MustCompile(`^(0|g[h-q]*\.[h-q]*|[rloi][0-9]+\.[0-9]+)$`)
 	for _, c := range []struct {
 		name string
 		sw   sweep
 	}{{"with the sweep", sw}, {"without it", sweep{}}} {
 		t.Run(c.name, func(t *testing.T) {
-			plan := glowPlan(now, c.sw, pulses)
+			plan := glowPlan(now, c.sw, pulses, width)
 			if len(plan) != glowSteps {
 				t.Fatalf("%d entries, want %d", len(plan), glowSteps)
 			}
@@ -330,7 +346,7 @@ func glowFrames(t *testing.T, line string) []string {
 // plans pulses alone; a kick's plan has a sweep first, and once it is over,
 // the same plan without it, if the token is still the kick's.
 func TestPlanGlow(t *testing.T) {
-	still := regexp.MustCompile(`^([0-9]|10)$`)
+	still := regexp.MustCompile(`^(0|g[h-q]*\.[h-q]*)$`)
 	sweeping := regexp.MustCompile(`^r[0-9]+\.[0-9]+$`)
 	cases := []struct {
 		name, session string
@@ -393,8 +409,8 @@ func TestPlanGlow(t *testing.T) {
 				if c.kick && swept != 4 || !c.kick && swept != 0 {
 					t.Errorf("%s: %d frames of a sweep", id, swept)
 				}
-				if !slices.Contains(frames, "10") {
-					t.Errorf("%s: no pulse", id)
+				if !slices.ContainsFunc(frames, func(f string) bool { return strings.Contains(f, "q.q") }) {
+					t.Errorf("%s: no pulse up to all the light", id)
 				}
 			}
 			if !c.kick {
