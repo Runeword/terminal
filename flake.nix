@@ -16,6 +16,11 @@
   inputs.permeance.url = "git+ssh://git@github.com/Runeword/permeance?ref=main&shallow=1";
   inputs.permeance.inputs.nixpkgs.follows = "nixpkgs";
 
+  # What the tmux config's tools do outside tmux, in one Go binary
+  # (packages/tmux-boost.nix).
+  inputs.tmux-boost.url = "github:Runeword/tmux-boost";
+  inputs.tmux-boost.inputs.nixpkgs.follows = "nixpkgs";
+
   # claude-sandbox is no input: a launch runs the claude flake (claude.bash runs
   # it from GitHub, and it is no input either), which brings its own pin of the
   # sandbox launchers. This tree only lists what they pin read-only in it,
@@ -28,14 +33,28 @@
     let
       mkPermeance = pkgs: inputs.permeance.lib pkgs;
 
+      mkTmuxBoost =
+        pkgs:
+        import ./packages/tmux-boost.nix {
+          inherit pkgs;
+          tmux-boost = inputs.tmux-boost.packages.${pkgs.stdenv.hostPlatform.system}.default;
+        };
+
       mkWrappers =
         pkgs: configPath:
         import ./wrappers {
           inherit pkgs configPath;
           permeance = mkPermeance pkgs;
+          tmuxBoost = mkTmuxBoost pkgs;
         };
 
-      mkTools = pkgs: wrappers: import ./packages { inherit pkgs; } ++ builtins.attrValues wrappers;
+      mkTools =
+        pkgs: wrappers:
+        import ./packages {
+          inherit pkgs;
+          tmuxBoost = mkTmuxBoost pkgs;
+        }
+        ++ builtins.attrValues wrappers;
 
       mkTerminal =
         pkgs: configPath: tools:
