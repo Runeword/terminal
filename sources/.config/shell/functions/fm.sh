@@ -46,7 +46,7 @@ __open_file() {
         --ansi \
         --header-first \
         --header=''\''exact !not [!]^prefix [!]suffix$' \
-        --preview "$PERMEANCE_TREE/.config/shell/scripts/fm_preview.sh {}" \
+        --preview 'fm-query preview {}' \
         --preview-window right,55%,border-none,~2 \
         --bind='ctrl-a:select-all' \
         --bind='ctrl-o:execute(nohup setsid cursor ./{} > /dev/null 2>&1 &)' |
@@ -112,9 +112,9 @@ __ripgrep() {
   # that is set but missing or unwritable gives way to TMPDIR.
   sd=$(mktemp -d "${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/fm_rg.XXXXXX" 2>/dev/null) ||
     sd=$(mktemp -d "${TMPDIR:-/tmp}/fm_rg.XXXXXX") || return 1
-  # The binds and the preview read the scripts and that dir from the
-  # environment, so no path is spliced into a command string. start:+ adds to
-  # the global start binding (FZF_DEFAULT_OPTS unbinds the nav keys there).
+  # The binds read the scripts and that dir from the environment, as the
+  # preview reads that dir, so no path is spliced into a command string. start:+
+  # adds to the global start binding (FZF_DEFAULT_OPTS unbinds the nav keys there).
   # focus and load step off the file header rows (field 4 = H): an upward move
   # keeps going up (Up on the first match still wraps), anything else down.
   # alt-i/i toggle only the nav keys: fzf's own filter stays off (--disabled).
@@ -141,7 +141,7 @@ __ripgrep() {
       --height 70% \
       --no-separator \
       --header-first \
-      --preview '"$PERMEANCE_TREE"/.config/shell/scripts/fm_preview.sh {s2} {3} {q}' \
+      --preview 'fm-query preview {s2} {3} {q}' \
       --preview-window 'right,55%,border-none,~2' \
       --bind 'focus:transform:[ {4} = H ] || exit 0; case {fzf:action} in up | up-match) echo up ;; page-up | half-page-up) [ "$FZF_POS" -gt 1 ] && echo up || echo down ;; *) echo down ;; esac' \
       --bind 'load:transform:[ {4} = H ] && echo down' \
