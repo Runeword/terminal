@@ -1,11 +1,14 @@
 package main
 
 import (
+	"errors"
 	"math/rand/v2"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The step the glow's clock shows: tmux's frame, ms / 100, round 6000 steps.
@@ -34,16 +37,23 @@ func TestGlowStep(t *testing.T) {
 // The settings as tmux expands glowInputs, each missing or out of range one
 // as it is by default.
 func TestReadGlowSettings(t *testing.T) {
-	defaults := glowSettings{way: "any", speedMin: 5, speedMax: 40, gapMin: 25, gapMax: 55, width: 10}
+	defaults := glowSettings{way: "any", speedMin: 30, speedMax: 40, pulseMin: 15, pulseMax: 25, restMin: 25, restMax: 55, width: 10}
+	with := func(f func(*glowSettings)) glowSettings {
+		s := defaults
+		f(&s)
+		return s
+	}
 	cases := []struct {
 		name, line string
 		want       glowSettings
 	}{
-		{"all set", "out 10 20 30 40 7\n", glowSettings{way: "out", speedMin: 10, speedMax: 20, gapMin: 30, gapMax: 40, width: 7}},
-		{"any way", "any 5 40 25 55 12", glowSettings{way: "any", speedMin: 5, speedMax: 40, gapMin: 25, gapMax: 55, width: 12}},
-		{"an unknown way", "up 5 40 25 55 12", glowSettings{way: "any", speedMin: 5, speedMax: 40, gapMin: 25, gapMax: 55, width: 12}},
-		{"speeds the wrong way round", "right 40 5 25 55 12", glowSettings{way: "right", speedMin: 5, speedMax: 40, gapMin: 25, gapMax: 55, width: 12}},
-		{"no gap", "right 5 40 0 0 12", glowSettings{way: "right", speedMin: 5, speedMax: 40, gapMin: 25, gapMax: 55, width: 12}},
+		{"all set", "out 10 20 4 8 30 40 7\n", glowSettings{way: "out", speedMin: 10, speedMax: 20, pulseMin: 4, pulseMax: 8, restMin: 30, restMax: 40, width: 7}},
+		{"any way", "any 30 40 15 25 25 55 12", with(func(s *glowSettings) { s.width = 12 })},
+		{"an unknown way", "up 30 40 15 25 25 55 12", with(func(s *glowSettings) { s.width = 12 })},
+		{"speeds the wrong way round", "right 40 30 15 25 25 55 12", with(func(s *glowSettings) { s.way, s.width = "right", 12 })},
+		{"no pulse", "right 30 40 0 0 25 55 12", with(func(s *glowSettings) { s.way, s.width = "right", 12 })},
+		{"no rest, pulses back to back", "right 30 40 15 25 0 0 12", with(func(s *glowSettings) { s.way, s.restMin, s.restMax, s.width = "right", 0, 0, 12 })},
+		{"a rest that is no number", "right 30 40 15 25 x 55 12", with(func(s *glowSettings) { s.way, s.width = "right", 12 })},
 		{"settings missing", " 6", defaults},
 		{"nothing", "", defaults},
 	}
@@ -101,127 +111,188 @@ func TestGlowSweep(t *testing.T) {
 	}
 }
 
-// A sweep too slow to cross the part before the next one starts goes as fast
-// as it needs to, no faster.
-func TestGlowFit(t *testing.T) {
-	cases := []struct {
-		name               string
-		rate, width, steps int
-	}{
-		{"fast enough already", 40, 6, 38},
-		{"slow on a long part", 5, 30, 38},
-		{"slow on a short gap", 5, 6, 10},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			got := glowFit(c.rate, c.width, c.steps)
-			if got < c.rate || glowSweep(c.width, got) > c.steps {
-				t.Fatalf("glowFit(%d, %d, %d) = %d, which takes %d steps", c.rate, c.width, c.steps, got, glowSweep(c.width, got))
-			}
-			if got > c.rate && glowSweep(c.width, got-1) <= c.steps {
-				t.Errorf("glowFit(%d, %d, %d) = %d, but %d is fast enough", c.rate, c.width, c.steps, got, got-1)
-			}
-		})
-	}
-}
-
-// The sweeps of a plan, whatever the draw: each gapMin to gapMax steps after
-// the one before, up to round the clock, its way the setting's, its speed in
-// range unless it is too slow to cross the part in its gap, and a kick's
-// first one now, its light on the part from its first step.
-func TestGlowSweeps(t *testing.T) {
+// A switch's sweep, whatever the draw: now, its way the setting's, its speed
+// in range, its first frame the first with its light on the part, and as
+// long as it takes to leave the part.
+func TestGlowKick(t *testing.T) {
 	settings := []glowSettings{
-		{way: "any", speedMin: 5, speedMax: 40, gapMin: 25, gapMax: 55, width: 10},
-		{way: "out", speedMin: 20, speedMax: 20, gapMin: 35, gapMax: 35, width: 6},
-		{way: "left", speedMin: 5, speedMax: 5, gapMin: 25, gapMax: 30, width: 40},
+		{way: "any", speedMin: 30, speedMax: 40, width: 10},
+		{way: "out", speedMin: 20, speedMax: 20, width: 6},
+		{way: "left", speedMin: 5, speedMax: 5, width: 40},
 	}
 	for _, s := range settings {
 		for seed := range uint64(20) {
-			for _, kick := range []bool{false, true} {
-				now := int(seed * 299 % glowSteps)
-				sweeps := glowSweeps(now, s, kick, rand.New(rand.NewPCG(seed, 7)))
-				first := sweeps[0]
-				if kick && (first.start != now || glowEntry(first.way, first.lead, first.rate)[1] == '0') {
-					t.Errorf("%+v seed %d: a kick's first sweep %+v starts at %d or without its light, now %d", s, seed, first, first.start, now)
-				}
-				if !kick && (first.start < now || first.start > now+s.gapMax || first.lead != 0) {
-					t.Errorf("%+v seed %d: the first sweep %+v, now %d", s, seed, first, now)
-				}
-				for i, sw := range sweeps {
-					if sw.gap < s.gapMin || sw.gap > s.gapMax {
-						t.Errorf("%+v seed %d: sweep %d's gap %d", s, seed, i, sw.gap)
-					}
-					if i > 0 && sw.start != sweeps[i-1].start+sweeps[i-1].gap {
-						t.Errorf("%+v seed %d: sweep %d starts at %d, the one before at %d, %d before", s, seed, i, sw.start, sweeps[i-1].start, sweeps[i-1].gap)
-					}
-					if s.way != "any" && sw.way != s.way[0] {
-						t.Errorf("%+v seed %d: sweep %d goes %c", s, seed, i, sw.way)
-					}
-					if sw.rate < s.speedMin || (sw.rate > s.speedMax && glowSweep(s.width, sw.rate-1) <= sw.gap) {
-						t.Errorf("%+v seed %d: sweep %d at %d cells a second", s, seed, i, sw.rate)
-					}
-					if glowSweep(s.width, sw.rate) > sw.gap {
-						t.Errorf("%+v seed %d: sweep %d, %d steps long, outlasts its gap of %d", s, seed, i, glowSweep(s.width, sw.rate), sw.gap)
-					}
-				}
-				last := sweeps[len(sweeps)-1]
-				if last.start >= now+glowSteps || last.start+last.gap < now+glowSteps {
-					t.Errorf("%+v seed %d: the sweeps end at %d, now %d", s, seed, last.start+last.gap, now)
-				}
+			now := int(seed * 299 % glowSteps)
+			sw := glowKick(now, s, rand.New(rand.NewPCG(seed, 7)))
+			if sw.start != now {
+				t.Errorf("%+v seed %d: %+v starts at %d, now %d", s, seed, sw, sw.start, now)
+			}
+			if (s.way != "any" && sw.way != s.way[0]) || !strings.ContainsRune("rloi", rune(sw.way)) {
+				t.Errorf("%+v seed %d: %+v goes %c", s, seed, sw, sw.way)
+			}
+			if sw.rate < s.speedMin || sw.rate > s.speedMax {
+				t.Errorf("%+v seed %d: %+v at %d cells a second", s, seed, sw, sw.rate)
+			}
+			if strings.HasPrefix(glowEntry(sw.way, sw.lead, sw.rate)[1:], "0.") || !strings.HasPrefix(glowEntry(sw.way, sw.lead-1, sw.rate)[1:], "0.") {
+				t.Errorf("%+v seed %d: %+v's first frame %s, the one before %s", s, seed, sw, glowEntry(sw.way, sw.lead, sw.rate), glowEntry(sw.way, sw.lead-1, sw.rate))
+			}
+			if sw.steps != glowSweep(s.width, sw.rate) || sw.steps <= sw.lead {
+				t.Errorf("%+v seed %d: %+v lasts %d steps", s, seed, sw, sw.steps)
 			}
 		}
 	}
 
 	// Any way: all four come, at speeds that vary.
 	ways, rates := map[byte]bool{}, map[int]bool{}
-	for _, sw := range glowSweeps(0, settings[0], false, rand.New(rand.NewPCG(1, 2))) {
+	for seed := range uint64(40) {
+		sw := glowKick(0, settings[0], rand.New(rand.NewPCG(seed, 2)))
 		ways[sw.way], rates[sw.rate] = true, true
 	}
-	if len(ways) != 4 || len(rates) < 10 {
-		t.Errorf("any way, 5 to 40 cells a second: ways %v, %d speeds", ways, len(rates))
+	if len(ways) != 4 || len(rates) < 5 {
+		t.Errorf("any way, 30 to 40 cells a second: ways %v, %d speeds", ways, len(rates))
 	}
 }
 
-// The plan: an entry a step, by the clock's step, round from now; "-" before
-// the first sweep, then each step of a sweep until the next one starts.
+// A pulse's light: none at its first step, up to all of the band's light in
+// the middle and back, eased on a cosine.
+func TestGlowLevel(t *testing.T) {
+	levels := func(steps int) []int {
+		l := make([]int, steps)
+		for q := range l {
+			l[q] = glowLevel(q, steps)
+		}
+		return l
+	}
+	for steps, want := range map[int][]int{
+		4:  {0, 5, 10, 5},
+		8:  {0, 1, 5, 9, 10, 9, 5, 1},
+		20: {0, 0, 1, 2, 3, 5, 7, 8, 9, 10, 10, 10, 9, 8, 7, 5, 3, 2, 1, 0},
+	} {
+		if got := levels(steps); !slices.Equal(got, want) {
+			t.Errorf("a pulse of %d steps: %v, want %v", steps, got, want)
+		}
+	}
+	for steps := 4; steps <= 40; steps++ {
+		l := levels(steps)
+		for q, v := range l {
+			rising, falling := q > 0 && q <= steps/2, q > (steps+1)/2
+			if v < 0 || v > 10 || (rising && v < l[q-1]) || (falling && v > l[q-1]) {
+				t.Fatalf("a pulse of %d steps: %v", steps, l)
+			}
+		}
+		if top := slices.Max(l); top < 9 || (steps%2 == 0 && top != 10) {
+			t.Errorf("a pulse of %d steps comes up to %d: %v", steps, top, l)
+		}
+	}
+}
+
+// The pulses of a plan, whatever the draw: the first from the step given,
+// each pulseMin to pulseMax steps long and restMin to restMax steps after the
+// one before, up to round the clock; none from round it on.
+func TestGlowPulses(t *testing.T) {
+	settings := []glowSettings{
+		{pulseMin: 15, pulseMax: 25, restMin: 25, restMax: 55},
+		{pulseMin: 4, pulseMax: 4, restMin: 0, restMax: 0},
+		{pulseMin: 8, pulseMax: 30, restMin: 1, restMax: 300},
+	}
+	for _, s := range settings {
+		for seed := range uint64(20) {
+			now := int(seed * 299 % glowSteps)
+			from := now + int(seed*7)
+			pulses := glowPulses(from, now, s, rand.New(rand.NewPCG(seed, 7)))
+			if len(pulses) == 0 || pulses[0].start != from {
+				t.Fatalf("%+v seed %d: from %d, the pulses %v", s, seed, from, pulses)
+			}
+			for i, p := range pulses {
+				if p.steps < s.pulseMin || p.steps > s.pulseMax {
+					t.Errorf("%+v seed %d: pulse %d lasts %d steps", s, seed, i, p.steps)
+				}
+				if i == 0 {
+					continue
+				}
+				if rest := p.start - pulses[i-1].start - pulses[i-1].steps; rest < s.restMin || rest > s.restMax {
+					t.Errorf("%+v seed %d: pulse %d comes %d steps after the one before", s, seed, i, rest)
+				}
+			}
+			last := pulses[len(pulses)-1]
+			if last.start >= now+glowSteps || last.start+last.steps+s.restMax < now+glowSteps {
+				t.Errorf("%+v seed %d: the last pulse %+v, now %d", s, seed, last, now)
+			}
+			if late := glowPulses(now+glowSteps, now, s, rand.New(rand.NewPCG(seed, 7))); len(late) != 0 {
+				t.Errorf("%+v seed %d: from round the clock, %v", s, seed, late)
+			}
+		}
+	}
+}
+
+// The plan: an entry a step, by the clock's step, round from now; the
+// sweep's frames from its lead on, the pulses' light, and "0" between, a
+// pulse cut short where the plan comes round to the sweep.
 func TestGlowPlan(t *testing.T) {
 	now := 5990
-	sweeps := []sweep{
-		{start: 5995, gap: 10, rate: 20, way: 'r'},
-		{start: 6005, gap: 6000, rate: 10, way: 'l', lead: 1},
-	}
-	plan := glowPlan(now, sweeps)
-	if len(plan) != glowSteps {
-		t.Fatalf("%d entries, want %d", len(plan), glowSteps)
-	}
+	sw := sweep{start: 5990, lead: 1, steps: 5, rate: 20, way: 'r'}
+	pulses := []pulse{{start: 5998, steps: 4}, {start: 6010, steps: 8}, {start: 11985, steps: 8}}
 	want := map[int]string{
-		5990: "-",
-		5994: "-",
-		5995: "r0.1",
-		5996: "r2.2",
-		4:    "r18.2",
-		5:    "l1.1",
-		6:    "l2.1",
-		5989: "l5985.1",
+		5990: "r2.2",
+		5991: "r4.2",
+		5992: "r6.2",
+		5993: "r8.2",
+		5994: "0",
+		5997: "0",
+		5998: "0",
+		5999: "5",
+		0:    "10",
+		1:    "5",
+		2:    "0",
+		9:    "0",
+		10:   "0",
+		11:   "1",
+		12:   "5",
+		13:   "9",
+		14:   "10",
+		15:   "9",
+		16:   "5",
+		17:   "1",
+		18:   "0",
+		5985: "0",
+		5986: "1",
+		5987: "5",
+		5988: "9",
+		5989: "10",
 	}
-	for step, entry := range want {
-		if plan[step] != entry {
-			t.Errorf("plan[%d] = %q, want %q", step, plan[step], entry)
-		}
-	}
-	valid := regexp.MustCompile(`^(-|[rloi][0-9]+\.[0-9]+)$`)
-	for i, e := range plan {
-		if !valid.MatchString(e) {
-			t.Fatalf("plan[%d] = %q", i, e)
-		}
+	valid := regexp.MustCompile(`^([0-9]|10|[rloi][0-9]+\.[0-9]+)$`)
+	for _, c := range []struct {
+		name string
+		sw   sweep
+	}{{"with the sweep", sw}, {"without it", sweep{}}} {
+		t.Run(c.name, func(t *testing.T) {
+			plan := glowPlan(now, c.sw, pulses)
+			if len(plan) != glowSteps {
+				t.Fatalf("%d entries, want %d", len(plan), glowSteps)
+			}
+			for step, entry := range want {
+				if c.sw.steps == 0 && strings.ContainsAny(entry[:1], "rloi") {
+					entry = "0"
+				}
+				if plan[step] != entry {
+					t.Errorf("plan[%d] = %q, want %q", step, plan[step], entry)
+				}
+			}
+			for i, e := range plan {
+				if !valid.MatchString(e) {
+					t.Fatalf("plan[%d] = %q", i, e)
+				}
+			}
+		})
 	}
 }
 
 // glowTmux plays tmux for planGlow: it lists sessions 1, stacks and work,
-// expands glowInputs, and keeps what each source-file it runs sets.
+// expands glowInputs, the settings of a sweep four frames long and pulses of
+// four steps, for each session but $9, which is gone, and keeps what each
+// source-file it runs has it run, and the file's name.
 type glowTmux struct {
-	calls []string
-	set   string
+	calls, files, sourced []string
 }
 
 func (g *glowTmux) run(args []string) (string, error) {
@@ -230,18 +301,37 @@ func (g *glowTmux) run(args []string) (string, error) {
 	case "list-sessions":
 		return "$1 1\n$2 stacks\n$3 work\n", nil
 	case "display-message":
-		return "right 20 20 35 35 6\n", nil
+		if args[3] == "$9" {
+			return "", errors.New("can't find session: $9")
+		}
+		return "right 20 20 4 4 3 3 6\n", nil
 	case "source-file":
 		b, err := os.ReadFile(args[1])
-		g.set += string(b)
+		g.files = append(g.files, args[1])
+		g.sourced = append(g.sourced, string(b))
 		return "", err
 	}
 	return "", nil
 }
 
-// planGlow sets the plan of each session but stacks, or of the one it is
-// given, in one source-file, the file gone once tmux read it.
+// The frames of a plan line, set-option or the if-shell it is in.
+func glowFrames(t *testing.T, line string) []string {
+	t.Helper()
+	_, plan, ok := strings.Cut(line, "@glow_plan '#{A:")
+	plan, _, ok2 := strings.Cut(plan, "}'")
+	if !ok || !ok2 {
+		t.Fatalf("plan line %q", line[:min(len(line), 80)])
+	}
+	return strings.Split(plan, ",")
+}
+
+// planGlow sets the plan and the token of each session but stacks, or of the
+// one it is given, in one source-file, the file gone once tmux read it, the
+// plans pulses alone; a kick's plan has a sweep first, and once it is over,
+// the same plan without it, if the token is still the kick's.
 func TestPlanGlow(t *testing.T) {
+	still := regexp.MustCompile(`^([0-9]|10)$`)
+	sweeping := regexp.MustCompile(`^r[0-9]+\.[0-9]+$`)
 	cases := []struct {
 		name, session string
 		kick          bool
@@ -249,33 +339,85 @@ func TestPlanGlow(t *testing.T) {
 		sessions      []string
 	}{
 		{"every session", "", false, "list-sessions display-message display-message source-file", []string{"$1", "$3"}},
-		{"a kick", "$3", true, "display-message source-file", []string{"$3"}},
+		{"a kick", "$3", true, "display-message source-file source-file", []string{"$3"}},
+		{"a kick to a session gone", "$9", true, "display-message", nil},
 	}
-	entry := regexp.MustCompile(`^(-|r[0-9]+\.[0-9]+)$`)
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			var g glowTmux
-			planGlow(&g, c.session, c.kick, rand.New(rand.NewPCG(3, 4)))
+			var slept []time.Duration
+			planGlow(&g, c.session, c.kick, rand.New(rand.NewPCG(3, 4)), func(d time.Duration) { slept = append(slept, d) })
 			if got := strings.Join(g.calls, " "); got != c.calls {
 				t.Errorf("calls %q, want %q", got, c.calls)
 			}
-			lines := strings.Split(strings.TrimSpace(g.set), "\n")
-			if len(lines) != len(c.sessions) {
-				t.Fatalf("set %d plans, want %d: %q", len(lines), len(c.sessions), g.set)
+			for _, f := range g.files {
+				if _, err := os.Stat(f); !errors.Is(err, os.ErrNotExist) {
+					t.Errorf("%s is left: %v", f, err)
+				}
 			}
-			for i, line := range lines {
-				prefix := "set-option -t '" + c.sessions[i] + "' @glow_plan '#{A:"
-				if !strings.HasPrefix(line, prefix) || !strings.HasSuffix(line, "}'") {
-					t.Fatalf("plan line %q", line[:min(len(line), 60)])
+			if len(c.sessions) == 0 {
+				if len(g.sourced) != 0 || len(slept) != 0 {
+					t.Errorf("sourced %q, slept %v", g.sourced, slept)
 				}
-				frames := strings.Split(strings.TrimSuffix(strings.TrimPrefix(line, prefix), "}'"), ",")
+				return
+			}
+			lines := strings.Split(strings.TrimSpace(g.sourced[0]), "\n")
+			if len(lines) != 2*len(c.sessions) {
+				t.Fatalf("set %d lines, want a plan and a token for each of %v: %q", len(lines), c.sessions, g.sourced[0])
+			}
+			var token string
+			var frames []string
+			for i, id := range c.sessions {
+				plan, tok := lines[2*i], lines[2*i+1]
+				if !strings.HasPrefix(plan, "set-option -t '"+id+"' @glow_plan '#{A:") || !strings.HasSuffix(plan, "}'") {
+					t.Fatalf("plan line %q", plan[:min(len(plan), 60)])
+				}
+				tokPrefix := "set-option -t '" + id + "' @glow_token "
+				if !strings.HasPrefix(tok, tokPrefix) || (token != "" && tok != tokPrefix+token) {
+					t.Fatalf("token line %q, the run's token %q", tok, token)
+				}
+				token = strings.TrimPrefix(tok, tokPrefix)
+				frames = glowFrames(t, plan)
 				if len(frames) != glowSteps {
-					t.Errorf("%s: %d frames, want %d", c.sessions[i], len(frames), glowSteps)
+					t.Errorf("%s: %d frames, want %d", id, len(frames), glowSteps)
 				}
+				swept := 0
 				for _, f := range frames {
-					if !entry.MatchString(f) {
-						t.Fatalf("%s: frame %q", c.sessions[i], f)
+					switch {
+					case sweeping.MatchString(f):
+						swept++
+					case !still.MatchString(f):
+						t.Fatalf("%s: frame %q", id, f)
 					}
+				}
+				if c.kick && swept != 4 || !c.kick && swept != 0 {
+					t.Errorf("%s: %d frames of a sweep", id, swept)
+				}
+				if !slices.Contains(frames, "10") {
+					t.Errorf("%s: no pulse", id)
+				}
+			}
+			if !c.kick {
+				if len(g.sourced) != 1 || len(slept) != 0 {
+					t.Errorf("sourced %d files, slept %v", len(g.sourced), slept)
+				}
+				return
+			}
+			if want := []time.Duration{4*100*time.Millisecond + glowSettle}; !slices.Equal(slept, want) {
+				t.Errorf("slept %v, want %v: the sweep's four frames, then the margin", slept, want)
+			}
+			settled := strings.TrimSpace(g.sourced[1])
+			prefix := "if-shell -F -t '$3' '#{==:#{@glow_token}," + token + "}' { set-option -t '$3' @glow_plan '#{A:"
+			if strings.Contains(settled, "\n") || !strings.HasPrefix(settled, prefix) || !strings.HasSuffix(settled, "}' }") {
+				t.Fatalf("settled %q", settled[:min(len(settled), 120)])
+			}
+			after := glowFrames(t, settled)
+			for i, f := range frames {
+				if sweeping.MatchString(f) {
+					f = "0"
+				}
+				if after[i] != f {
+					t.Fatalf("settled frame %d is %q, the kick's %q", i, after[i], frames[i])
 				}
 			}
 		})
