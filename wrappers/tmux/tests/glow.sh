@@ -17,7 +17,9 @@
 # glow's colors against @colors, and the line's colors and place under the
 # list.
 
-PATH=@tmux@/bin:$PATH
+# tmux-tools, which the hooks on a switch run, on the PATH of every server the
+# test starts, as the wrapper's launcher puts it there.
+PATH=@tmux@/bin:@tmuxTools@/bin:$PATH
 
 # Each test's tmux runs on a socket directory of its own: kill-server returns
 # before the server has exited.
@@ -280,6 +282,53 @@ expected
 $expected"
 fi
 
+# A kick (@glow_kick, which a switch sets, below) at step 1000 under window
+# 2, the clock pinned, rightwards at 20 cells a second, a sweep every 35
+# steps: the sweep scheduled at 980 plays, the kick's from 1000 at once, the
+# one scheduled at 1015, a slot from the kick, stays out, and the one at
+# 1050 plays. A kick at 5990 sweeps on round the clock, and keeps out the
+# sweep scheduled at its 0. Each line is the step and window 2's part.
+kicked=$(
+  serve select-window -t =1:2
+  way right
+  speeds 20 20
+  gaps 35 35
+  at() {
+    tmux set -g @glow_clock "$1"
+    printf '%s %s\n' "$1" "$(tmux -u display -p -t =1: '#{E:status-format[1]}' | cells | cut -c6-11)"
+  }
+  tmux set -w -t =1:2 @glow_kick 1000
+  for c in 980 999 1000 1001 1004 1005 1015 1050; do at "$c"; done
+  tmux set -w -t =1:2 @glow_kick 5990
+  for c in 5990 5991 5995 0 3; do at "$c"; done
+  tmux kill-server
+) || true
+expected=$(
+  cat <<'EOF'
+980 +-----
+999 ------
+1000 +-----
+1001 ##+---
+1004 -----+
+1005 ------
+1015 ------
+1050 +-----
+5990 +-----
+5991 ##+---
+5995 ------
+0 ------
+3 ------
+EOF
+)
+if [ "$kicked" = "$expected" ]; then
+  ok "a kick sweeps at once from its step, round the clock too, and keeps out a scheduled sweep that would start within a slot of it"
+else
+  fail "window 2's part at each step, with kicks at 1000 and 5990 (m muted, - full color, + edge, # middle), was
+$kicked
+expected
+$expected"
+fi
+
 # Each sweep of the clock's 10 minutes, the ranges as tmux.conf sets them,
 # under window 2's part of six cells, each step as tmux expands the line: a
 # sweep in each slot of 40 steps, 150; each going right, left, out or in,
@@ -347,8 +396,10 @@ fi
 # sweep every 14 steps (1.4 s). The cells of each sample are those of a step
 # (above), the muted parts as they are; the steps of the band go forward, a
 # sweep at a time, the rest between two; and the samples catch the band at
-# three of its five steps or more, and the rest. Prints sweeps, or the cells
-# of the samples, one change a line.
+# three of its five steps or more, and the rest. The samples start 0.3 s on
+# from the attach, which comes to the session as a switch does and so kicks
+# a sweep (below), that cuts the one it finds. Prints sweeps, or the cells of
+# the samples, one change a line.
 sweeps=$(
   serve select-window -t =1:2 \; set-hook -g client-attached 'wait-for -S attached'
   way right
@@ -356,6 +407,7 @@ sweeps=$(
   gaps 14 14
   @plainTmux@/bin/tmux -L term -f /dev/null new-session -d -x 100 -y 5 'env -u TMUX tmux -u -T RGB attach -t =1'
   timeout 10 tmux wait-for attached
+  sleep 0.3
   for _ in $(seq 80); do
     @plainTmux@/bin/tmux -L term -u capture-pane -e -p -S 1 -E 1 | cells | sed 's/^ *//; s/ *$//'
     sleep 0.05
@@ -388,6 +440,46 @@ else
 $sweeps"
 fi
 
+# A switch, as a client makes one: the hook has tmux-tools set the window's
+# kick, and its sweep comes under window 2's part at once, from its first
+# steps. Rightwards at 20 cells a second, a slot of 10 minutes, so that no
+# scheduled sweep comes in the way. Sampled every 30 ms from the switch for
+# 1.5 s: the part's cells, one change a line, show the band within 0.5 s, at
+# its first or second step, then go forward to the rest. Prints swept, or
+# what was seen.
+switched=$(
+  serve set-hook -g client-attached 'wait-for -S attached'
+  way right
+  speeds 20 20
+  gaps 6000 6000
+  @plainTmux@/bin/tmux -L term -f /dev/null new-session -d -x 100 -y 5 'env -u TMUX tmux -u -T RGB attach -t =1'
+  timeout 10 tmux wait-for attached
+  tmux select-window -t =1:2
+  for i in $(seq 50); do
+    printf '%s ' "$i"
+    @plainTmux@/bin/tmux -L term -u capture-pane -e -p -S 1 -E 1 | cells | sed 's/^ *//; s/ *$//'
+    sleep 0.03
+  done | awk '$2 != last { print; last = $2 }' | awk -v band='+-----,##+---,-+##+-,---+##,-----+' '
+    BEGIN { n = split(band, b, ","); for (i = 1; i <= n; i++) step["mmmm" b[i] "mmmm"] = i }
+    {
+      seen = seen $0 "\n"
+      if ($2 in step) {
+        if (!first) { first = step[$2]; at = $1 }
+        if (step[$2] <= last) bad = 1
+        last = step[$2]
+      } else if (first && $2 != "mmmm------mmmm") bad = 1
+    }
+    END { if (first && first <= 2 && at <= 17 && !bad) print "swept"; else printf "%s", seen }'
+  @plainTmux@/bin/tmux -L term kill-server
+  tmux kill-server
+) || true
+if [ "$switched" = "swept" ]; then
+  ok "a switch to a window sweeps under it at once, from the sweep's first steps"
+else
+  fail "window 2's part, sampled every 30 ms from a switch to it (the sample, then m muted, - full color, + edge, # middle), was
+$switched"
+fi
+
 # The glow redraws the bar every 100 ms, as long as tmux runs, so the widths
 # the session's label and the pad are laid out from, each a loop over
 # windows, are measured once a place they are drawn at, and put into the
@@ -410,15 +502,15 @@ fi
 # And the glow, worked out every 100 ms, reads the clock and the part's
 # width, the dear ones, once a frame (@glow), and the templates the numbers go
 # on to read neither: @glow names @glow_clock and @glow_width once each, and
-# @glow_pick, @glow_rate, @glow_start and @glow_s neither.
+# @glow_when, @glow_pick, @glow_rate, @glow_start and @glow_s neither.
 read=$(
   fresh
-  tmux start-server \; show -gv @glow \; show -gv @glow_pick \; show -gv @glow_rate \; \
-    show -gv @glow_start \; show -gv @glow_s \; kill-server 2>/dev/null
+  tmux start-server \; show -gv @glow \; show -gv @glow_when \; show -gv @glow_pick \; \
+    show -gv @glow_rate \; show -gv @glow_start \; show -gv @glow_s \; kill-server 2>/dev/null
 ) || true
 read=$(printf '%s\n' "$read" | awk '{ print gsub(/@glow_clock/, "&") gsub(/@glow_width/, "&") }' | paste -sd' ' -)
-if [ "$read" = "11 00 00 00 00" ]; then
+if [ "$read" = "11 00 00 00 00 00" ]; then
   ok "the glow, worked out every 100 ms, reads the clock and the part's width once a frame"
 else
-  fail "how often @glow, then @glow_pick, @glow_rate, @glow_start and @glow_s name @glow_clock and @glow_width are '$read', expected '11 00 00 00 00'"
+  fail "how often @glow, then @glow_when, @glow_pick, @glow_rate, @glow_start and @glow_s name @glow_clock and @glow_width are '$read', expected '11 00 00 00 00 00'"
 fi
