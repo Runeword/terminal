@@ -6,7 +6,8 @@ path=$1
 
 L="${FZF_PREVIEW_LINES:-20}"
 
-command ls -1p --color=always --group-directories-first "$path" 2>/dev/null |
+# -q prints a control character in a name as ?, so none reaches fzf.
+command ls -1pq --color=always --group-directories-first -- "$path" 2>/dev/null |
   awk -v L="$L" '
     { a[NR] = $0 }
     END {
