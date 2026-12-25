@@ -284,10 +284,13 @@ fi
 
 # A kick (@glow_kick, which a switch sets, below) at step 1000 under window
 # 2, the clock pinned, rightwards at 20 cells a second, a sweep every 35
-# steps: the sweep scheduled at 980 plays, the kick's from 1000 at once, the
-# one scheduled at 1015, a slot from the kick, stays out, and the one at
-# 1050 plays. A kick at 5990 sweeps on round the clock, and keeps out the
-# sweep scheduled at its 0. Each line is the step and window 2's part.
+# steps: the sweep scheduled at 980 plays, the kick's from 1000 at once, its
+# light on the part from its first frame, the one scheduled at 1015, a slot
+# from the kick, stays out, and the one at 1050 plays. A kick at 5990 sweeps
+# on round the clock, and keeps out the sweep scheduled at its 0. And with a
+# sweep every 25 to 55 steps, a kick's sweep starts at once all the same, not
+# some steps into the slot as a scheduled one does. Each line is the step and
+# window 2's part.
 kicked=$(
   serve select-window -t =1:2
   way right
@@ -301,27 +304,36 @@ kicked=$(
   for c in 980 999 1000 1001 1004 1005 1015 1050; do at "$c"; done
   tmux set -w -t =1:2 @glow_kick 5990
   for c in 5990 5991 5995 0 3; do at "$c"; done
+  gaps 25 55
+  for k in 2345 4100; do
+    tmux set -w -t =1:2 @glow_kick "$k"
+    for c in "$k" $((k + 1)); do at "$c"; done
+  done
   tmux kill-server
 ) || true
 expected=$(
   cat <<'EOF'
 980 +-----
 999 ------
-1000 +-----
-1001 ##+---
-1004 -----+
+1000 ##+---
+1001 -+##+-
+1004 ------
 1005 ------
 1015 ------
 1050 +-----
-5990 +-----
-5991 ##+---
+5990 ##+---
+5991 -+##+-
 5995 ------
 0 ------
 3 ------
+2345 ##+---
+2346 -+##+-
+4100 ##+---
+4101 -+##+-
 EOF
 )
 if [ "$kicked" = "$expected" ]; then
-  ok "a kick sweeps at once from its step, round the clock too, and keeps out a scheduled sweep that would start within a slot of it"
+  ok "a kick sweeps at once from its step, its light on the part from the first frame, whatever the gaps, round the clock too, and keeps out a scheduled sweep that would start within a slot of it"
 else
   fail "window 2's part at each step, with kicks at 1000 and 5990 (m muted, - full color, + edge, # middle), was
 $kicked
@@ -444,9 +456,10 @@ fi
 # kick, and its sweep comes under window 2's part at once, from its first
 # steps. Rightwards at 20 cells a second, a slot of 10 minutes, so that no
 # scheduled sweep comes in the way. Sampled every 30 ms from the switch for
-# 1.5 s: the part's cells, one change a line, show the band within 0.5 s, at
-# its first or second step, then go forward to the rest. Prints swept, or
-# what was seen.
+# 1.5 s: the part's cells, one change a line, show the band within 0.5 s,
+# its light on the part from its first frame (the band's second step, or its
+# third where a sample falls between), then go forward to the rest. Prints
+# swept, or what was seen.
 switched=$(
   serve set-hook -g client-attached 'wait-for -S attached'
   way right
@@ -469,7 +482,7 @@ switched=$(
         last = step[$2]
       } else if (first && $2 != "mmmm------mmmm") bad = 1
     }
-    END { if (first && first <= 2 && at <= 17 && !bad) print "swept"; else printf "%s", seen }'
+    END { if (first >= 2 && first <= 3 && at <= 17 && !bad) print "swept"; else printf "%s", seen }'
   @plainTmux@/bin/tmux -L term kill-server
   tmux kill-server
 ) || true
