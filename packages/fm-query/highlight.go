@@ -1,7 +1,7 @@
 package main
 
-// The two outputs: `fm-query rows` (fm_rg.sh's result list) and `fm-query
-// mark` (fm_preview.sh's preview), both marking what query.go matches.
+// The two outputs: `fm-query rows` (fm_rg.sh's result list) and mark, for the
+// preview (preview.go), both marking what query.go matches.
 
 import (
 	"bufio"
@@ -357,7 +357,7 @@ func validPath(p string) bool {
 	return true
 }
 
-// mark reverse-videos the query's terms in already-colored text (fm_preview.sh's
+// mark reverse-videos the query's terms in already-colored text (the preview's
 // tree-sitter or bat output), line by line. Escape sequences are copied verbatim
 // and never matched inside (see escLen); reverse is re-asserted after one inside
 // a run, so a mid-run reset can't drop it. A query without positive terms
