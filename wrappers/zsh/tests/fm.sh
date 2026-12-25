@@ -3,8 +3,8 @@
 # in ../default.nix before the check runs this file.
 # SC2016 is off: the single-quoted code is for the zsh under test to expand.
 #
-# fm.sh and its scripts: __open_file, __open_recent, and Shift+Tab's
-# search (fm_rg.sh, fm_preview.sh).
+# fm.sh and its script: __open_file, __open_recent, and Shift+Tab's search
+# (fm_rg.sh).
 
 # __open_file hands the editor its picks after --: nvim runs a +cmd
 # argument, so a file named "+so x.vim" would source x.vim.
@@ -78,24 +78,28 @@ else
   fail "Shift+Tab's search lists \$HOME's own go/pkg in \$HOME, or skips a project's"
 fi
 
-# Its preview strips a file's escape sequences (an OSC 8 link here), so
-# nothing in a searched file can drive the terminal through fzf.
-printf 'x \033]8;;http://e.x\033\\link\033]8;;\033\\ y\n' >"$HOME/esc.txt"
-if FZF_PREVIEW_LINES=10 sh @zsh@/.config/shell/scripts/fm_preview.sh "$HOME/esc.txt" 1 "" | grep -q "$(printf '\033]')"; then
-  fail "the search preview passes a file's escape sequences to fzf"
+# The file picker and the search preview a file through fm-query, whose own
+# tests cover what it shows: the stand-in fzf runs the preview it is handed as
+# fzf does, its placeholders filled in, for a name with a quote and a space in
+# it and, in the search, a match on line 2 of the term tw.
+mkdir -p "$HOME/pv" && printf 'one\ntwo\n' >"$HOME/pv/it's a file"
+previewed='. @zsh@/.config/shell/functions/fm.sh
+  fd() { :; }
+  fzf() {
+    while [ "$1" != --preview ]; do shift; done
+    sh -c "$(print -r -- "$2" | sed "s/{}/\"\$NAME\"/; s/{s2}/\"\$NAME\"/; s/{3}/2/; s/{q}/tw/")" >&2
+    return 130
+  }'
+# What the function $1 previews, a reverse-videoed run between < and >.
+preview_of() {
+  (cd "$HOME/pv" && NAME="it's a file" FZF_PREVIEW_LINES=10 PATH=@fmQuery@/bin:$PATH @zsh@/bin/zsh -f -c "$previewed; $1" 2>&1 >/dev/null) |
+    sed 's/\x1b\[38[0-9;]*m//g; s/\x1b\[0m//g; s/\x1b\[7m/</g; s/\x1b\[27m/>/g' | tr '\n' '|'
+}
+if [ "$(preview_of __open_file)" = "it's a file||    1 one|    2 two|" ] &&
+  [ "$(preview_of '__ripgrep tw')" = "it's a file||    1 one|  <  2 <tw>o|" ]; then
+  ok "the file picker and Shift+Tab's search preview a file through fm-query, the search's match and term marked"
 else
-  ok "the search preview strips a file's escape sequences"
-fi
-
-# It never puts the previewed file in tree-sitter's working directory,
-# where a tree-sitter.json is read as a grammar's: a stand-in
-# tree-sitter says whether it finds one there.
-mkdir -p "$HOME/ts/bin" && printf '{}\n' >"$HOME/ts/tree-sitter.json"
-printf '#!/bin/sh\n[ -e tree-sitter.json ] && echo GRAMMAR\nexit 0\n' >"$HOME/ts/bin/tree-sitter" && chmod +x "$HOME/ts/bin/tree-sitter"
-if FZF_PREVIEW_LINES=10 PATH="$HOME/ts/bin:$PATH" sh @zsh@/.config/shell/scripts/fm_preview.sh "$HOME/ts/tree-sitter.json" 1 "" | grep -q GRAMMAR; then
-  fail "the search preview puts a tree-sitter.json in tree-sitter's working directory"
-else
-  ok "the search preview keeps the previewed file out of tree-sitter's working directory"
+  fail "the file picker or Shift+Tab's search does not preview a file through fm-query: $(preview_of __open_file) $(preview_of '__ripgrep tw')"
 fi
 
 # The search binds nothing to y either, so that y types into its query:
