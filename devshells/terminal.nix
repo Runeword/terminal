@@ -35,9 +35,11 @@ let
       printf '%s\n' "$key" >"$cache/key"
     fi
   '';
-  # Opens the build's window, with the live config of the working tree.
+  # Opens the build's window, with the live config of the working tree, and the
+  # tree's tmux for a server started there: tmux.sh (sources/.config/shell/
+  # functions) would run main's, without what is uncommitted.
   devRun = ''
-    PERMEANCE_ROOT="$root/sources" exec ${withoutDirenv} "$cache/terminal/bin/alacritty" "$@"
+    PERMEANCE_ROOT="$root/sources" TMUX_FLAKE="$root" exec ${withoutDirenv} "$cache/terminal/bin/alacritty" "$@"
   '';
 
   helpers = [
@@ -75,7 +77,7 @@ let
       name = "bdl";
       doc = "alacritty with bundled config (the default mode)";
       text = ''
-        exec ${withoutDirenv} nix run . -- "$@"
+        TMUX_FLAKE=$PWD exec ${withoutDirenv} nix run . -- "$@"
       '';
     }
     {
