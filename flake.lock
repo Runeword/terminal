@@ -61,10 +61,10 @@
         ]
       },
       "locked": {
-        "lastModified": 1792878423,
-        "narHash": "sha256-dC9arpM4eUumuhKxsoAArgiTGP0H4nH2QhRYgqUvIto=",
+        "lastModified": 1797975273,
+        "narHash": "sha256-N8w/hn08dphvOHH3R6qKTRilwoWmCzF5FcSwcS2fys0=",
         "ref": "main",
-        "rev": "1592cfab119f06d151522a960d1ac311f6456be0",
+        "rev": "c48fc2efb4e57d3a0300d14ca935104ba77154c6",
         "shallow": true,
         "type": "git",
         "url": "ssh://git@github.com/Runeword/permeance"
