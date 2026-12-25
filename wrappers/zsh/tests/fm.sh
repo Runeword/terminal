@@ -12,12 +12,29 @@ mkdir -p "$HOME/pick" "$HOME/stub" && : >"$HOME/pick/+so x.vim"
 printf '#!/bin/sh\nprintf "%%s\\n" "$@"\n' >"$HOME/stub/ed" && chmod +x "$HOME/stub/ed"
 pick='. @zsh@/.config/shell/functions/fm.sh
   fd() { printf "+so x.vim\0"; }
-  fzf() { tr "\0" "\n"; }
+  fzf() { cat; }
   __open_file'
 if [ "$(cd "$HOME/pick" && EDITOR=$HOME/stub/ed @zsh@/bin/zsh -f -c "$pick")" = "$(printf -- '--\n+so x.vim')" ]; then
   ok "__open_file hands the editor its picks after --"
 else
   fail "__open_file hands the editor its picks where an option goes"
+fi
+
+# A pick opens as itself whatever its name holds, a newline too: read a line
+# at a time, "one<newline>two" would open the file two in its place. A folder
+# among the picks is left out, and picked alone, changed into.
+mkdir -p "$HOME/names/a folder" && : >"$HOME/names/two" && : >"$HOME/names/it's" && : >"$HOME/names/$(printf 'one\ntwo')"
+printf '#!/bin/sh\nprintf "[%%s]" "$@"\n' >"$HOME/stub/words" && chmod +x "$HOME/stub/words"
+picked='. @zsh@/.config/shell/functions/fm.sh
+  fd() { printf "%s\0" "$PICKED"; [ -z "$PICKED2" ] || printf "%s\0" "$PICKED2" "a folder"; }
+  fzf() { cat; }
+  __open_file && print -rn -- "$PWD"'
+picked_in() { (cd "$HOME/names" && PICKED=$1 PICKED2=$2 EDITOR=$HOME/stub/words @zsh@/bin/zsh -f -c "$picked"); }
+if [ "$(picked_in "$(printf 'one\ntwo')" "it's")" = "[--][$(printf 'one\ntwo')][it's]$HOME/names" ] &&
+  [ "$(picked_in 'a folder' '')" = "$HOME/names/a folder" ]; then
+  ok "__open_file opens the files picked as their names have them, a newline or a quote in them too, and changes into a folder picked alone"
+else
+  fail "__open_file opens another file than the one picked for a name that holds a newline or a quote, or does not change into a folder picked alone"
 fi
 
 # __open_recent offers nvim's oldfiles newest first, read from the
