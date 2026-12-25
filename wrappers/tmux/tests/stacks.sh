@@ -3,7 +3,7 @@
 # passthru.tests entry in ../default.nix gives them, before the check runs
 # this file.
 #
-# The stacks (tools/stacks.conf, and tmux-tools stack, which runs their steps
+# The stacks (tools/stacks.conf, and tmux-boost stack, which runs their steps
 # and headers), end to end: M-h opening the pane below into a stack,
 # Alt+Shift+Z stacking a column and unstacking it, Ctrl+Tab and Ctrl+Shift+Tab
 # going through a stack's panes, as a click on a header's title and M-w/M-W in
@@ -14,10 +14,10 @@
 # that is lost.
 # shellcheck disable=SC2030,SC2031
 
-# tmux-tools, which the stack's keys and headers run, on the PATH of every
+# tmux-boost, which the stack's keys and headers run, on the PATH of every
 # server the tests start, as the wrapper's launcher puts it there; and flock,
 # which holds the steps' lock in one of them.
-PATH=@utilLinux@/bin:@tmuxTools@/bin:$PATH
+PATH=@utilLinux@/bin:@tmuxBoost@/bin:$PATH
 
 # Each test's tmux runs on a socket directory of its own: kill-server returns
 # before the server has exited, and a server on its way out drops the clients
@@ -45,13 +45,13 @@ binding() {
   esac
 }
 
-# M-h opens the pane below through tmux-tools stack, which puts it into a
+# M-h opens the pane below through tmux-boost stack, which puts it into a
 # stack by default (its below step, tested below), in the pane's directory,
 # its # doubled for -c (tested below); M-V, where it opened before, is
 # left to the programs.
 below="$(binding root M-h)|$(binding root M-V)"
 case "$below" in
-  'run-shell "'*'tmux-tools stack below #{pane_id} #{q;q/h:pane_current_path}"|') ok "M-h opens the pane below through tmux-tools stack, in the pane's directory, and M-V is left to the programs" ;;
+  'run-shell "'*'tmux-boost stack below #{pane_id} #{q;q/h:pane_current_path}"|') ok "M-h opens the pane below through tmux-boost stack, in the pane's directory, and M-V is left to the programs" ;;
   *) fail "M-h|M-V are '$below'" ;;
 esac
 
@@ -60,7 +60,7 @@ esac
 # tmux runs @stack_go's commands alone (tested below).
 switching="$(binding root C-Tab)|$(binding root C-BTab)|$(binding root MouseDown1Pane)|$(binding root M-w)|$(binding root M-W)"
 case "$switching" in
-  *"tmux-tools stack"*) fail "a key that switches in a stack still runs a step of tmux-tools stack: '$switching'" ;;
+  *"tmux-boost stack"*) fail "a key that switches in a stack still runs a step of tmux-boost stack: '$switching'" ;;
   *'@stack_to "#{E:@stack_next}"'*'run-shell -C "#{E:@stack_go}"'*'|'*'@stack_to "#{E:@stack_prev}"'*'run-shell -C "#{E:@stack_go}"'*'|'*'@stack_to "#{E:@stack_line}"'*'run-shell -C -t = "#{E:@stack_go}"'*'|'*'@stack_to "#{E:@stack_shut_next}"'*'run-shell -C "#{E:@stack_close}"'*'|'*'@stack_to "#{E:@stack_shut_prev}"'*'run-shell -C "#{E:@stack_close}"'*) ok "Ctrl+Tab, Ctrl+Shift+Tab, a click on a header's title and M-w/M-W switch a stack's panes without a shell" ;;
   *) fail "Ctrl+Tab|Ctrl+Shift+Tab|MouseDown1Pane|M-w|M-W are '$switching'" ;;
 esac
@@ -287,7 +287,7 @@ middle=$(
   }
   cur() { tmux display -p -t =1:w '#{pane_id}'; }
   name() { tmux select-pane -t "$(cur)" -T "$1"; }
-  below() { tmux run-shell "tmux-tools stack below $(cur)"; }
+  below() { tmux run-shell "tmux-boost stack below $(cur)"; }
   open() { tmux set -Fw -t "$(cur)" @stack_to "$1" \; run-shell -t "$(cur)" -C '#{E:@stack_go}'; }
   name a
   a=$(cur)
@@ -328,7 +328,7 @@ fi
 # Claude's sessions builds a stack again (claude.bash): a lone pane, a,
 # stacks with b, then c goes into the stack, each command holding
 # quotes, a $ and spaces, and each directory a space. The step runs as
-# tmux-stack, the name claude.bash runs tmux-tools stack by. Then the
+# tmux-stack, the name claude.bash runs tmux-boost stack by. Then the
 # stack's panes and its open one, by name, and where b and c ran.
 ran=$(
   PATH=@tmux@/bin:$PATH
@@ -453,7 +453,7 @@ opened=$(
     done
     "$@"
   }
-  below() { tmux run-shell "tmux-tools stack below $1"; }
+  below() { tmux run-shell "tmux-boost stack below $1"; }
   below "$(tmux display -p -t =1:w '#{pane_id}')"
   printf 'zoomed %s ' "$(tmux display -p -t =1:w '#{window_zoomed_flag}')"
   until_ 'P15,P14,H2,O27*|1|off' st
@@ -497,7 +497,7 @@ steps=$(
     done
     "$@"
   }
-  below() { tmux run-shell "tmux-tools stack below $(tmux display -p -t =1:w '#{pane_id}')"; }
+  below() { tmux run-shell "tmux-boost stack below $(tmux display -p -t =1:w '#{pane_id}')"; }
   # shellcheck disable=SC2016 # the pane's shell expands it
   said() { tmux send-keys -t "$(tmux display -p -t =1:w '#{pane_id}')" 'echo "$STACKTEST" >>'"$HOME/env" Enter; }
   : >"$HOME/layouts"
@@ -536,7 +536,7 @@ numbers=$(
   tmux start-server \; set -g default-shell "$(command -v sh)" \; new-session -d -s 1 -n a \; \
     new-window -d -t =1: -n b \; new-window -d -t =1: -n c
   for _ in lone stack; do
-    tmux run-shell "tmux-tools stack below $(tmux display -p -t =1:a '#{pane_id}')"
+    tmux run-shell "tmux-boost stack below $(tmux display -p -t =1:a '#{pane_id}')"
     tmux list-windows -t =1 -F '#I#W' | paste -sd' ' -
   done
   tmux kill-server
@@ -604,7 +604,7 @@ missed=$(
     }' | paste -sd'|' -
   }
   one=$(tmux display -p -t =1:w '#{pane_id}')
-  tmux select-pane -t "$one" -T one \; run-shell "tmux-tools stack toggle $one ''"
+  tmux select-pane -t "$one" -T one \; run-shell "tmux-boost stack toggle $one ''"
   tmux select-pane -t "$(tmux display -p -t =1:w '#{pane_id}')" -T two
   until_ ' 1 one | 2 two *' drawn
   beside=$(tmux split-window -h -f -d -t =1:w -P -F '#{pane_id}')
@@ -657,7 +657,7 @@ calls=$(
   header() { tmux list-panes -t "=1:$1" -F '#{?@stack_members,#{pane_id},}' | grep .; }
   high() { tmux list-panes -t "=1:$1" -F '#{?@stack_members,#{pane_height},}' | grep .; }
   for w in a b; do
-    tmux run-shell "tmux-tools stack toggle $(tmux display -p -t "=1:$w" '#{pane_id}') ''"
+    tmux run-shell "tmux-boost stack toggle $(tmux display -p -t "=1:$w" '#{pane_id}') ''"
     for _ in $(seq 50); do
       [ "$(high "$w")" = 2 ] && break
       sleep 0.1
@@ -723,7 +723,7 @@ steps=$(
   # pane, then once the window's panes are <panes>, or after 5 s.
   step() {
     : >"$HOME/step-calls"
-    tmux run-shell "STEP=1 tmux-tools stack $1 $(tmux display -p -t "=1:$2" '#{pane_id}') ''"
+    tmux run-shell "STEP=1 tmux-boost stack $1 $(tmux display -p -t "=1:$2" '#{pane_id}') ''"
     for _ in $(seq 50); do
       [ "$(st "$2")" = "$3" ] && break
       sleep 0.1
@@ -744,27 +744,27 @@ else
 fi
 
 # A stack's header runs the build its step ran: Alt+Shift+Z's step,
-# tmux-tools stack toggle, starts it as tmux-tools stack header, by the
+# tmux-boost stack toggle, starts it as tmux-boost stack header, by the
 # path the step runs from, so that a stack's steps and its header are
 # one build. tmux names a pane's program by its argv[0] on Linux and by
-# the file it runs on macOS: tmux-tools either way.
+# the file it runs on macOS: tmux-boost either way.
 engine=$(
   PATH=@tmux@/bin:$PATH
   fresh
   tmux start-server \; set -g default-shell "$(command -v sh)" \; new-session -d -s 1 -n w
-  tmux run-shell "tmux-tools stack toggle $(tmux display -p -t =1:w '#{pane_id}') ''"
+  tmux run-shell "tmux-boost stack toggle $(tmux display -p -t =1:w '#{pane_id}') ''"
   header() { tmux list-panes -t =1:w -F '#{?@stack_members,#{pane_current_command},}' | grep .; }
   for _ in $(seq 50); do
-    [ "$(header)" = tmux-tools ] && break
+    [ "$(header)" = tmux-boost ] && break
     sleep 0.1
   done
   header
   tmux kill-server
 ) || true
-if [ "$engine" = tmux-tools ]; then
-  ok "a stack's header runs tmux-tools, the build its step ran"
+if [ "$engine" = tmux-boost ]; then
+  ok "a stack's header runs tmux-boost, the build its step ran"
 else
-  fail "the header of a stack Alt+Shift+Z's step made ran '$engine', expected tmux-tools"
+  fail "the header of a stack Alt+Shift+Z's step made ran '$engine', expected tmux-boost"
 fi
 
 # A header waits on an event of its own, one wait at a time, and none
@@ -776,7 +776,7 @@ waits=$(
   PATH=@tmux@/bin:$PATH
   fresh
   tmux start-server \; set -g default-shell "$(command -v sh)" \; new-session -d -s 1 -n w
-  toggle() { tmux run-shell "tmux-tools stack toggle $(tmux display -p -t =1:w '#{pane_id}') ''"; }
+  toggle() { tmux run-shell "tmux-boost stack toggle $(tmux display -p -t =1:w '#{pane_id}') ''"; }
   waiting() { tmux wait-for -E -l "@stack$h" | wc -l | tr -d ' '; }
   toggle
   h=
@@ -821,7 +821,7 @@ released=$(
     new-session -d -s 1 -n w -x 50 -y 16 \; split-window -t =1:w \; split-window -t =1:w
   heights() { tmux list-panes -t =1:w -F '#{pane_height}' | paste -sd, -; }
   heights
-  tmux run-shell "tmux-tools stack release %999 $(tmux display -p -t =1:w '#{pane_id}')"
+  tmux run-shell "tmux-boost stack release %999 $(tmux display -p -t =1:w '#{pane_id}')"
   heights
   tmux kill-server
 ) || true
@@ -838,7 +838,7 @@ fi
 # header marks the pane's title with a * of its own, in the session's
 # colour (session 1's, the first of @colors): marked, or plain once
 # idle. The stand-in claude runs as in the working-mark test below;
-# tmux-tools stack stacks its pane as Alt+Shift+Z does, from run-shell.
+# tmux-boost stack stacks its pane as Alt+Shift+Z does, from run-shell.
 folded=$(
   PATH=@tmux@/bin:$PATH
   fresh
@@ -867,7 +867,7 @@ folded=$(
     esac
   }
   claude=$(tmux display -p -t =1:w '#{pane_id}')
-  tmux run-shell "tmux-tools stack toggle $claude ''"
+  tmux run-shell "tmux-boost stack toggle $claude ''"
   until_ stacks tmux display -p -t "$claude" '#{session_name}'
   tmux -u select-pane -t "$claude" -T '◐ Docs'
   until_ '*' tmux display -p -t =1:w '#{E:@claude_working}'
@@ -910,7 +910,7 @@ carried=$(
     "$@"
   }
   claude=$(tmux display -p -t =1:w '#{pane_id}')
-  tmux run-shell "tmux-tools stack toggle $claude ''"
+  tmux run-shell "tmux-boost stack toggle $claude ''"
   until_ stacks tmux display -p -t "$claude" '#{session_name}' >/dev/null
   tmux set -Fw -t =1:w @stack_to '#{E:@stack_next}' \; run-shell -t =1:w -C '#{E:@stack_go}'
   until_ 1 tmux display -p -t "$claude" '#{session_name}' >/dev/null
@@ -1023,7 +1023,7 @@ through=$(
   @plainTmux@/bin/tmux -L outer -f /dev/null new-session -d -x 90 -y 26 'env -u TMUX tmux -u attach -t =1'
   timeout 10 tmux wait-for attached
   client=$(tmux list-clients -F '#{client_name}')
-  step() { tmux run-shell "tmux-tools stack $*"; }
+  step() { tmux run-shell "tmux-boost stack $*"; }
   name() { tmux select-pane -t "$(tmux display -p -t =1:w '#{pane_id}')" -T "$1"; }
   focused() { tmux display -p -t =1:w '#{pane_title}'; }
   p=$(tmux display -p -t =1:w '#{pane_id}')
@@ -1154,7 +1154,7 @@ turns=$(
     sleep 0.1
   done
   for pane in "$x" "$y"; do
-    tmux run-shell -b "tmux-tools stack below $pane"
+    tmux run-shell -b "tmux-boost stack below $pane"
   done
   sleep 1
   st
@@ -1195,7 +1195,7 @@ resized=$(
   pane="sh -c 'trap \"echo >>$w\" WINCH; while :; do sleep 0.05; done'"
   tmux start-server \; set -g default-shell "$(command -v sh)" \; set -g default-command "$pane" \; \
     new-session -d -s 1 -n w -x 80 -y 30 "$pane"
-  step() { tmux run-shell "tmux-tools stack $*"; }
+  step() { tmux run-shell "tmux-boost stack $*"; }
   step below "$(tmux display -p -t =1:w '#{pane_id}')"
   step below "$(tmux display -p -t =1:w '#{pane_id}')"
   step below "$(tmux display -p -t =1:w '#{pane_id}')"
@@ -1236,7 +1236,7 @@ closed=$(
   PATH=@tmux@/bin:$PATH
   fresh
   tmux start-server \; set -g default-shell "$(command -v sh)" \; new-session -d -s 1 -n w -x 80 -y 30
-  step() { tmux run-shell "tmux-tools stack $*"; }
+  step() { tmux run-shell "tmux-boost stack $*"; }
   cur() { tmux display -p -t =1:w '#{pane_id}'; }
   name() { tmux select-pane -t "$(cur)" -T "$1"; }
   name a
