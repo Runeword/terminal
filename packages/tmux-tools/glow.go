@@ -70,7 +70,7 @@ const glowInputs = "#{@glow_way} #{@glow_speed_min} #{@glow_speed_max} #{@glow_p
 // readGlowSettings takes the settings from glowInputs as tmux expanded it,
 // each that is missing or out of range as it is by default.
 func readGlowSettings(line string) glowSettings {
-	s := glowSettings{way: "any", speedMin: 30, speedMax: 40, pulseMin: 15, pulseMax: 25, restMin: 25, restMax: 55, width: 10}
+	s := glowSettings{way: "any", speedMin: 30, speedMax: 40, pulseMin: 8, pulseMax: 12, restMin: 25, restMax: 55, width: 10}
 	f := strings.Fields(line)
 	if len(f) != 8 {
 		return s
@@ -153,57 +153,79 @@ func glowPlan(now int, sw sweep, pulses []pulse, width int) []string {
 	return entries
 }
 
-// glowShades are the letters an entry writes a cell's light in, from a tenth
-// of the light of a sweep's band (h) to all of it (q): no color tmux paints
-// in their place has one (tools/status.conf, @glow_paint).
-const glowShades = "hijklmnopq"
+// glowShades are the letters an entry writes a cell's shade in, its index
+// the shade + 10: in shadow, all of the way to the muted color of the line
+// under the other windows (Q) to a tenth of it (H); the line's own color
+// (r); and lit, a tenth of the way to the light of a sweep's band (h) to all
+// of it (q). No color tmux paints in their place has one (tools/status.conf,
+// @glow_paint).
+const glowShades = "QPONMLKJIHrhijklmnopq"
+
+// glowShadow is how far the ends of the part go into shadow while a pulse
+// lights its middle, at the pulse's height: of the way to the muted color.
+const glowShadow = 0.7
+
+// glowReach is how far a pulse's light has spread by its end: the width of
+// its Gaussian (the deviation), in widths of the part.
+const glowReach = 0.3
 
 // glowLight is the entry for step q of a pulse steps steps long on a part
 // width cells wide: light diffusing from the middle of the part, brightest
-// there and less each cell out (a Gaussian), the middle cells as bright as
-// a sweep's band at the most. It comes up and goes back down on a cosine,
-// spreading the while, from a cell or so either side of the middle to two
-// fifths of the part. The entry is "g", the left half's cells from its
-// first lit one in to the middle, ".", and the right half's from the middle
-// out to its last lit one (glowRing), so that tmux draws the light about the
-// middle of the part however wide it is by then; "0" while no cell is lit.
+// there and less each cell out (a Gaussian), the middle cells as bright as a
+// sweep's band at the most, while the cells far from it go into shadow,
+// darker and greyer, as if the light drew in from them. It comes up and goes
+// back down on a cosine, spreading the while, from a cell or so either side
+// of the middle to three tenths of the part. The entry is "g", the shade of
+// the cells far from the middle, the left half's cells from its first one
+// off that shade in to the middle, ".", and the right half's from the middle
+// out to its last one off it (glowRing), so that tmux draws the light about
+// the middle of the part, and the far shade to its ends, however wide the
+// part is by then; "0" while every cell is at the line's color.
 func glowLight(q, steps, width int) string {
 	light := (1 - math.Cos(2*math.Pi*float64(q)/float64(steps))) / 2
-	spread := 1 + (max(1.5, 0.4*float64(width))-1)*float64(q)/float64(max(1, steps-1))
+	spread := 1 + (max(1.5, glowReach*float64(width))-1)*float64(q)/float64(max(1, steps-1))
+	far := glowTenths(-glowShadow * light)
 	// A cell's distance from the middle: half a cell for the two in the
 	// middle of an even part, none for the middle one of an odd part, which
-	// is the right half's first; the light is as bright as it is at the
-	// middle cells.
+	// is the right half's first.
 	first, firstLeft := 0.5, 0.5
 	if width%2 != 0 {
 		first, firstLeft = 0, 1
 	}
-	light *= math.Exp(first * first / (2 * spread * spread))
-	left := []byte(glowRing(width/2, firstLeft, light, spread))
+	left := []byte(glowRing(width/2, firstLeft, first, light, spread, far))
 	slices.Reverse(left)
-	right := glowRing(width-width/2, first, light, spread)
-	if len(left) == 0 && right == "" {
+	right := glowRing(width-width/2, first, first, light, spread, far)
+	if far == 0 && len(left) == 0 && right == "" {
 		return "0"
 	}
-	return "g" + string(left) + "." + right
+	return "g" + glowShades[far+10:far+11] + string(left) + "." + right
 }
 
-// glowRing is the light of the cells of a half of a part, cells of them, from
-// the middle out (glowShades), up to the last one lit: the first is first
-// cells from the middle, each next one a cell further, and the one at
-// distance d is lit light × e^(-d²/2spread²) of the band's light, to the
-// nearest tenth.
-func glowRing(cells int, first, light, spread float64) string {
-	var b strings.Builder
+// glowRing is the shade of the cells of a half of a part, cells of them,
+// from the middle out (glowShades), up to the first one at the far shade,
+// which the cells after it are at too. The first is first cells from the
+// middle, each next one a cell further, and the one at distance d is light ×
+// ((1 + glowShadow) g - glowShadow) of the way to the band's light, into
+// shadow below none (glowTenths), where g = e^(-(d² - middle²)/2spread²) is 1
+// at the middle cells, middle cells from the middle, and nears 0 far from
+// them.
+func glowRing(cells int, first, middle, light, spread float64, far int) string {
+	b := make([]byte, 0, cells)
 	for j := range cells {
 		d := first + float64(j)
-		level := int(math.Round(10 * light * math.Exp(-d*d/(2*spread*spread))))
-		if level < 1 {
+		g := math.Exp(-(d*d - middle*middle) / (2 * spread * spread))
+		shade := glowTenths(light * ((1+glowShadow)*g - glowShadow))
+		if shade == far {
 			break
 		}
-		b.WriteByte(glowShades[level-1])
+		b = append(b, glowShades[shade+10])
 	}
-	return b.String()
+	return string(b)
+}
+
+// glowTenths is a shade, -1 to 1, in tenths, to the nearest one.
+func glowTenths(shade float64) int {
+	return max(-10, min(10, int(math.Round(10*shade))))
 }
 
 // glowWay is a sweep's way as an entry writes it: the setting's, or any of
@@ -250,9 +272,11 @@ func glowSweep(width, rate int) int {
 // @glow_token to this run's. A plan comes round every 10 minutes, so once a
 // kick's sweep is over it sets the plan again without the sweep, unless
 // another run has set one since (the token is that run's): a sweep comes on
-// a switch alone. A plan is too long for a command line, so tmux reads the
-// commands from a file (source-file), in one go. A session that is gone is
-// left out, and with no clock, nothing is planned.
+// a switch alone. It sets the same pulses then, for the width the part has
+// by then, which a label that came during the sweep may have changed. A plan
+// is too long for a command line, so tmux reads the commands from a file
+// (source-file), in one go. A session that is gone is left out, and with no
+// clock, nothing is planned.
 func planGlow(t runner, session string, kick bool, r *rand.Rand, sleep func(time.Duration)) {
 	sessions := []string{session}
 	if session == "" {
@@ -265,7 +289,8 @@ func planGlow(t runner, session string, kick bool, r *rand.Rand, sleep func(time
 		}
 	}
 	token := strconv.FormatUint(r.Uint64(), 36)
-	var plans, settled strings.Builder
+	var plans strings.Builder
+	var kicks []glowKicked
 	wait := 0
 	for _, id := range sessions {
 		line, err := t.run([]string{"display-message", "-p", "-t", id, glowInputs})
@@ -289,15 +314,32 @@ func planGlow(t runner, session string, kick bool, r *rand.Rand, sleep func(time
 		pulses := glowPulses(from, now, s, r)
 		fmt.Fprintf(&plans, "set-option -t '%s' @glow_plan '#{A:%s}'\nset-option -t '%s' @glow_token %s\n", id, strings.Join(glowPlan(now, sw, pulses, s.width), ","), id, token)
 		if kick {
-			fmt.Fprintf(&settled, "if-shell -F -t '%s' '#{==:#{@glow_token},%s}' { set-option -t '%s' @glow_plan '#{A:%s}' }\n", id, token, id, strings.Join(glowPlan(now, sweep{}, pulses, s.width), ","))
+			kicks = append(kicks, glowKicked{id, now, pulses})
 			wait = max(wait, min(sw.steps-sw.lead, glowSteps))
 		}
 	}
-	if !sourceGlow(t, plans.String()) || settled.Len() == 0 {
+	if !sourceGlow(t, plans.String()) || len(kicks) == 0 {
 		return
 	}
 	sleep(time.Duration(wait)*100*time.Millisecond + glowSettle)
+	var settled strings.Builder
+	for _, k := range kicks {
+		line, err := t.run([]string{"display-message", "-p", "-t", k.id, glowInputs})
+		if err != nil {
+			continue
+		}
+		plan := glowPlan(k.now, sweep{}, k.pulses, readGlowSettings(line).width)
+		fmt.Fprintf(&settled, "if-shell -F -t '%s' '#{==:#{@glow_token},%s}' { set-option -t '%s' @glow_plan '#{A:%s}' }\n", k.id, token, k.id, strings.Join(plan, ","))
+	}
 	sourceGlow(t, settled.String())
+}
+
+// glowKicked is a session a kick planned, at the step now, and its pulses,
+// which the kick sets again once the sweep is over.
+type glowKicked struct {
+	id     string
+	now    int
+	pulses []pulse
 }
 
 // sourceGlow has tmux run the commands from a file, gone once tmux read it,
