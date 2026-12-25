@@ -3,7 +3,7 @@
 # in ../default.nix before the check runs this file.
 # SC2016 is off: the single-quoted code is for the zsh under test to expand.
 #
-# git.bash: the git pickers (ga, gl, gda/gdc/gdd, grs), on real repos where
+# git.bash: the git pickers (ga, gl, gda/gdc/gdd, grm, grs), on real repos where
 # it matters, gpn, gcl, and gg, gu and guc.
 
 # leader-aliases separates a row's fields with a no-break space.
@@ -117,6 +117,91 @@ if [ "$(@zsh@/bin/zsh -f -c "$glm")" = "GL_OPEN=log GL_COMMIT=abc GL_COMMITS='ab
   ok "gl lists the files of the commits marked with Tab in one list, a row over each commit's, and starts Neovim's own gl on all of the commits, on the first file picked"
 else
   fail "gl takes one commit only, or lists the files of several without a row over each that no search matches, or starts Neovim's own gl other than on all of the commits, on the first file picked"
+fi
+
+# A commit's subject is whatever its author wrote: git keeps a 0x1f in it,
+# which separates a row's fields here, so that the preview would hand git
+# show the text after it for its commit, an option even (--output=FILE
+# overwrites FILE). On a real repo, through the real git-hunk-pick, every
+# row of the commits marked with Tab still carries its commit's hash.
+mkdir -p "$HOME/gls" && (
+  cd "$HOME/gls" || exit 1
+  # shellcheck disable=SC2030,SC2031 # each repo's identity, for its own subshell
+  export GIT_CONFIG_NOSYSTEM=1 GIT_AUTHOR_NAME=a GIT_AUTHOR_EMAIL=a@x GIT_COMMITTER_NAME=a GIT_COMMITTER_EMAIL=a@x
+  git() { @git@/bin/git "$@"; }
+  git init -q
+  echo 1 >f1 && git add f1 && git commit -qm "$(printf 'one\37--output=overwritten')"
+  echo 2 >f2 && git add f2 && git commit -qm two
+)
+gls='. @zsh@/.config/shell/functions/git.bash
+  fzf() { case "$*" in *"--accept-nth={n}"*) cat >"$HOME/gls-tree"; echo 1 ;; *) git log --format=%h ;; esac; }
+  COLUMNS=60 EDITOR=ed __git_log'
+(cd "$HOME/gls" && GIT_HUNK_PICK_LOG_FILL=0 PATH=@hunkPick@/bin:@git@/bin:$PATH @zsh@/bin/zsh -f -c "$gls" >/dev/null)
+if [ "$(@git@/bin/git -C "$HOME/gls" log -1 --format=%s HEAD~1)" = "$(printf 'one\37--output=overwritten')" ] &&
+  [ "$(tr '\0' '\n' <"$HOME/gls-tree" | awk -F '\037' '{ print $2 }' | sort -u)" = "$(@git@/bin/git -C "$HOME/gls" log --format=%h | sort)" ]; then
+  ok "gl hands the preview of the commits marked with Tab their hashes, never text from a commit's subject"
+else
+  fail "gl hands the preview of the commits marked with Tab text from a commit's subject for its commit, an option even"
+fi
+
+# Every command that holds a name holds it as it is, a backslash code in it
+# included: zsh's echo would read the code, a \x27 closing the name's quotes
+# and the leader key running the rest of the name. The stand-ins hand each
+# picker one such file, which the real git-hunk-pick quotes, in a linked
+# worktree whose folder is named so too: 8 commands name the file and 7 the
+# folder, all that gdps, gdpu and gdpc name.
+mkdir -p "$HOME/w\\x27 t"
+names='. @zsh@/.config/shell/functions/git.bash
+  name="a\\x27 b" top="$HOME/w\\x27 t"
+  git() {
+    case "$*" in
+      *--show-toplevel) print -r -- "$top" ;;
+      *--absolute-git-dir) print -r -- "$HOME/main/.git/worktrees/w" ;;
+      *--verify*) echo abc ;;
+      *--no-walk*) printf "abc\37A\ndef\37D\n" ;;
+      log*) echo "abc x" ;;
+    esac
+  }
+  git-hunk-pick() {
+    case $1 in
+      quote) @hunkPick@/bin/git-hunk-pick "$@" ;;
+      tree-quote) printf "%s\0" "$name" | @hunkPick@/bin/git-hunk-pick quote ;;
+      *) printf "%s\0" "$name" ;;
+    esac
+  }
+  fzf() {
+    case "$*" in
+      *"--accept-nth={n}"*) cat >/dev/null; echo 1 ;;
+      *--id-nth=*) printf "abc\ndef\n" ;;
+      *--print0*) cat ;;
+      *) tr "\0" "\n" | head -n 1 ;;
+    esac
+  }
+  EDITOR=ed COLUMNS=60
+  __git_commit; __git_untrack; __git_rm_untracked; __git_ignore; __git_diff; __git_diff_revs
+  __git_log abc; __git_log
+  __git_patch staged; __git_patch unstaged; __git_patch committed'
+named=$(@zsh@/bin/zsh -f -c "$names")
+if [ "$(printf '%s\n' "$named" | grep -cF 'a\x27 b')" = 8 ] && [ "$(printf '%s\n' "$named" | grep -cF 'w\x27 t')" = 7 ]; then
+  ok "the git pickers' commands hold the names picked as they are, a backslash code in them included"
+else
+  fail "a git picker's command holds a name with its backslash codes read, so that part of the name can run: $(printf '%s' "$named" | tr '\n' '|')"
+fi
+
+# So grm, its command run as the leader key runs it, removes the file picked
+# and not its neighbour, a-b, which echo would name for a\x2db.
+mkdir -p "$HOME/grm" && (
+  cd "$HOME/grm" || exit 1
+  @git@/bin/git init -q && echo 1 >'a\x2db' && echo 1 >a-b
+)
+grm='. @zsh@/.config/shell/functions/git.bash
+  fzf() { @fzf@/bin/fzf --filter=x2d "$@"; }
+  eval "$(__git_rm_untracked)"'
+(cd "$HOME/grm" && PATH=@hunkPick@/bin:@git@/bin:$PATH @zsh@/bin/zsh -f -c "$grm" >/dev/null)
+if [ -e "$HOME/grm/a-b" ] && [ ! -e "$HOME/grm/a\\x2db" ]; then
+  ok "grm removes the untracked file picked, not one its name would read as with its backslash codes read"
+else
+  fail "grm removes another untracked file than the one picked, or none, for a name that holds a backslash code"
 fi
 
 # gda, gdc and gdd (__git_diff), on a real repo through the real
