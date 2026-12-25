@@ -81,7 +81,7 @@ pkgs.symlinkJoin (finalAttrs: {
           };
         };
         zoxide = {
-          description = "zr lists zoxide's directories after their scores, in score order while a query filters them, and removes the ones picked in fzf";
+          description = "zr lists zoxide's directories after their scores, in score order while a query filters them, and removes the ones picked in fzf, and the jump list's preview shows no control character of a name";
           replacements = {
             inherit zsh leaderAliases;
             inherit (pkgs) fzf zoxide;
@@ -113,7 +113,7 @@ pkgs.symlinkJoin (finalAttrs: {
           };
         };
         fm = {
-          description = "__open_file and __open_recent open what was picked, and Shift+Tab's search lists dotfiles but not .git, previews a file without its escapes and opens several picks as a quickfix list";
+          description = "__open_file and __open_recent open what was picked, and Shift+Tab's search lists dotfiles but not .git, opens several picks as a quickfix list and, like __open_file, previews a file through fm-query";
           replacements = {
             inherit zsh fmQuery;
             inherit (pkgs) ripgrep;
