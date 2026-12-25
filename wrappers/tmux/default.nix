@@ -3,6 +3,9 @@
   files,
   permeance,
   zsh,
+  # What the tools do outside tmux, a subcommand each
+  # (packages/tmux-boost.nix), the stack's steps and headers among them.
+  tmuxBoost,
 }:
 
 let
@@ -265,18 +268,15 @@ let
   tmuxSessionName = (import ../../packages/tmux-session-name { inherit pkgs; }).overrideAttrs {
     ldflags = [ ];
   };
-  # What the tools do outside tmux, a subcommand each (packages/tmux-tools),
-  # the stack's steps and headers among them.
-  tmuxTools = import ../../packages/tmux-tools { inherit pkgs; };
   # The pane search behind Alt+? (scripts/pane-search.sh), with its model and
   # the daemon its first query starts (packages/tmux-pane-search).
   tmuxPaneSearch = import ../../packages/tmux-pane-search { inherit pkgs; };
   # The programs tmux.conf and its scripts start by name, which the launcher
   # puts first on the PATH of the tmux it starts (pathPrefix), and so of its
   # server, every pane and every run-shell job, whatever terminal or shell
-  # starts it: this tmux itself (out/bin), which the scripts and tmux-tools
+  # starts it: this tmux itself (out/bin), which the scripts and tmux-boost
   # call, and which has to be the server's own version; the tools' steps
-  # (tmux-tools, and tmux-stack); the pane search (tmux-pane-search); the AI labeller, given; fzf, for
+  # (tmux-boost, and tmux-stack); the pane search (tmux-pane-search); the AI labeller, given; fzf, for
   # the pickers and the pane search; bash, for
   # the resurrect plugin; the GNU tools the scripts are tested with; and on
   # Linux xdg-open, to open a link (macOS's open is the system's). So tmux
@@ -286,7 +286,7 @@ let
     labeller:
     [
       "${permeance.out}/bin"
-      tmuxTools
+      tmuxBoost
       tmuxPaneSearch
       labeller
       pkgs.fzf
@@ -363,7 +363,7 @@ let
         tmux = tested;
         plainTmux = pkgs.tmux;
         inherit (pkgs) fzf;
-        inherit tmuxSessionName tmuxTools;
+        inherit tmuxSessionName tmuxBoost;
       };
     };
     passthru.tests.pane-search = topic "pane-search" {
@@ -372,7 +372,7 @@ let
         tmux = tested;
         plainTmux = pkgs.tmux;
         inherit (pkgs) fzf;
-        inherit tmuxPaneSearch tmuxTools;
+        inherit tmuxPaneSearch tmuxBoost;
       };
     };
     passthru.tests.sessions = topic "sessions" {
@@ -382,21 +382,21 @@ let
       };
     };
     passthru.tests.stacks = topic "stacks" {
-      description = "The stacks: tmux opens the pane below on Alt+H, in three tmux calls, into a stack unless its column holds panes side by side, from a zoomed pane too, in one step that shows the new pane only where it stays, with its session's environment, in the directory of the pane it is pressed in, goes to the next and previous pane on Ctrl+Tab and Ctrl+Shift+Tab, through a stack's panes in tmux alone, waiting on no lock, as a click on a header's title and M-w/M-W in a stack do, and resizes no pane as it switches, nor takes a working Claude's mark off the bar for a redraw as it folds the Claude away, opens the next pane in the place of one that closes, on its own or by M-w, in the redraw that drops it, a stack left with one pane ending in it too, with no error over the bar, stacks a column's panes on Alt+Shift+Z, in two tmux calls, the focused one open under a list of the stack's titles, its own on the middle line, the last with two, the previous pane's right above it and the next pane's right under it, so that Ctrl+Tab goes down the list as down a column, each a plain line led by its pane's number in the stack, which a click opens, the border under the list in the focus colour and no empty row at the window's bottom, the folded panes waiting in a session of their own that the session keys leave out, the list drawn again, once, for every change to its stack and for none to another's, those that come while it draws included, each draw one tmux call, a header leaving no wait behind as it ends, and unstacks them again, in two calls too, a header that goes after its stack was taken apart leaving the window's panes as they are, the steps that change a stack taking turns on a lock that one which dies leaves to the others at once, the steps and headers running in Go (tmux-tools stack)";
+      description = "The stacks: tmux opens the pane below on Alt+H, in three tmux calls, into a stack unless its column holds panes side by side, from a zoomed pane too, in one step that shows the new pane only where it stays, with its session's environment, in the directory of the pane it is pressed in, goes to the next and previous pane on Ctrl+Tab and Ctrl+Shift+Tab, through a stack's panes in tmux alone, waiting on no lock, as a click on a header's title and M-w/M-W in a stack do, and resizes no pane as it switches, nor takes a working Claude's mark off the bar for a redraw as it folds the Claude away, opens the next pane in the place of one that closes, on its own or by M-w, in the redraw that drops it, a stack left with one pane ending in it too, with no error over the bar, stacks a column's panes on Alt+Shift+Z, in two tmux calls, the focused one open under a list of the stack's titles, its own on the middle line, the last with two, the previous pane's right above it and the next pane's right under it, so that Ctrl+Tab goes down the list as down a column, each a plain line led by its pane's number in the stack, which a click opens, the border under the list in the focus colour and no empty row at the window's bottom, the folded panes waiting in a session of their own that the session keys leave out, the list drawn again, once, for every change to its stack and for none to another's, those that come while it draws included, each draw one tmux call, a header leaving no wait behind as it ends, and unstacks them again, in two calls too, a header that goes after its stack was taken apart leaving the window's panes as they are, the steps that change a stack taking turns on a lock that one which dies leaves to the others at once, the steps and headers running in Go (tmux-boost stack)";
       replacements = {
         tmux = tested;
         plainTmux = pkgs.tmux;
         inherit (pkgs) bash;
         utilLinux = pkgs.lib.getBin pkgs.util-linux;
-        inherit tmuxTools;
+        inherit tmuxBoost;
       };
     };
     passthru.tests.glow = topic "glow" {
-      description = "The glow under the current window, which tmux-tools plans and tmux draws: each frame of a session's plan draws the current window's part of the line under the window list still, or lit about its middle in tenths of the light, its ends in shadow, a pulse's, a half too long cut to the part about the middle, or lighter ─ between two half-lit ones along it, a sweep's, rightwards, leftwards, mirrored, outwards, a light from the part's middle to each end, or inwards, a light from each end to the middle, over the ─ alone, under the first, a middle and the last window, a part of odd width included, in the bar's grey for a session with no color, the line still for a still frame or anything that is no frame; a change to a pulse's or a rest's setting plans every session but stacks anew, pulses alone, as long as the setting says, and a change to the switch's sweep or to another option leaves the plans be; an attached client draws the pulses, light out of the part's middle, the same either side and no lighter further out, brightening with its ends in shadow, then gone, the line still between two, the other windows' parts left as they are, and a switch to a window, through the hook and tmux-tools, stills the line and sweeps under it at once, its light on the part from the first frame, the plan keeping no sweep once it is over, and the current window's new label or name plans the glow anew, another window's does not; and the bar, drawn every 100 ms, measures the widths its label and pad are laid out from once a place it draws them, and the glow reads its frame once a frame and the part's width for a sweep's or a pulse's frame alone";
+      description = "The glow under the current window, which tmux-boost plans and tmux draws: each frame of a session's plan draws the current window's part of the line under the window list still, or lit about its middle in tenths of the light, its ends in shadow, a pulse's, a half too long cut to the part about the middle, or lighter ─ between two half-lit ones along it, a sweep's, rightwards, leftwards, mirrored, outwards, a light from the part's middle to each end, or inwards, a light from each end to the middle, over the ─ alone, under the first, a middle and the last window, a part of odd width included, in the bar's grey for a session with no color, the line still for a still frame or anything that is no frame; a change to a pulse's or a rest's setting plans every session but stacks anew, pulses alone, as long as the setting says, and a change to the switch's sweep or to another option leaves the plans be; an attached client draws the pulses, light out of the part's middle, the same either side and no lighter further out, brightening with its ends in shadow, then gone, the line still between two, the other windows' parts left as they are, and a switch to a window, through the hook and tmux-boost, stills the line and sweeps under it at once, its light on the part from the first frame, the plan keeping no sweep once it is over, and the current window's new label or name plans the glow anew, another window's does not; and the bar, drawn every 100 ms, measures the widths its label and pad are laid out from once a place it draws them, and the glow reads its frame once a frame and the part's width for a sweep's or a pulse's frame alone";
       replacements = {
         tmux = tested;
         plainTmux = pkgs.tmux;
-        inherit tmuxTools;
+        inherit tmuxBoost;
       };
     };
     passthru.tests.kitty = permeance.tests.mkSmoke {
@@ -416,7 +416,7 @@ let
     };
     passthru.tests.smoke = permeance.tests.mkSmoke {
       name = "tmux";
-      description = "Verify tmux config loads without errors, uses the zsh wrapper, enables resurrect pane-content capture, turns passthrough off, copies through tmux-tools copy dedent, one paste buffer per copy without the indentation its lines share on screen, opens the link under the copy-mode cursor on Ctrl+Enter, searches the text of every pane, scrollback and folded panes included, on Alt+/ and goes to the line picked, in copy mode, centred and marked, takes none of zsh's default keys but those it means to, reorders windows by dragging their status-bar name, renders sessions sorted-by-number so they can be dragged to reorder too, picks the nearer name when a click on the bar falls between two, keeps M-t's window after the current one in a full session by pushing the session's last window into a new session next to it, moves a window to another session without leaving a gap in the window numbers of the one it left, moves the current pane to window <n> on Ctrl+Alt+<n> as Alacritty sends it, beside that window's active pane, the client following it, a stack's open pane leaving its stack, and with no window <n> to a new window after the last, closes the session numbers up to 1..N even from a session 0, gives each session a color of its own, which a thin line under the window list is drawn in, muted, greyer as well as darker, but under the current window and the spaces at its ends, where a glow runs along it on a switch and glows out of its middle now and then, its ends in shadow, in lighter and darker colors made from the session's, shows the current session's AI label three spaces after the session numbers, the window list staying centred as if alone, goes to the next and previous session by number and lands a client whose session closes on the one before it by number, shows each window's AI name of one to three words in place of its program, the names and the session's label made on session and window switches, the label also set with M-N, marks the windows and sessions whose Claude is working, each mark breathing in its session's color, the current window's and your session's too, puts a pane's title back when a Kitty graphics query takes its place, keeping titles where setting them redraws no client and dropping those of the panes that are gone as a new one comes, draws popups on the terminal's background, tells tmux that Alacritty and kitty take synchronized updates, and brings the programs its config starts on its own PATH, from a PATH that has none of them";
+      description = "Verify tmux config loads without errors, uses the zsh wrapper, enables resurrect pane-content capture, turns passthrough off, copies through tmux-boost copy dedent, one paste buffer per copy without the indentation its lines share on screen, opens the link under the copy-mode cursor on Ctrl+Enter, searches the text of every pane, scrollback and folded panes included, on Alt+/ and goes to the line picked, in copy mode, centred and marked, takes none of zsh's default keys but those it means to, reorders windows by dragging their status-bar name, renders sessions sorted-by-number so they can be dragged to reorder too, picks the nearer name when a click on the bar falls between two, keeps M-t's window after the current one in a full session by pushing the session's last window into a new session next to it, moves a window to another session without leaving a gap in the window numbers of the one it left, moves the current pane to window <n> on Ctrl+Alt+<n> as Alacritty sends it, beside that window's active pane, the client following it, a stack's open pane leaving its stack, and with no window <n> to a new window after the last, closes the session numbers up to 1..N even from a session 0, gives each session a color of its own, which a thin line under the window list is drawn in, muted, greyer as well as darker, but under the current window and the spaces at its ends, where a glow runs along it on a switch and glows out of its middle now and then, its ends in shadow, in lighter and darker colors made from the session's, shows the current session's AI label three spaces after the session numbers, the window list staying centred as if alone, goes to the next and previous session by number and lands a client whose session closes on the one before it by number, shows each window's AI name of one to three words in place of its program, the names and the session's label made on session and window switches, the label also set with M-N, marks the windows and sessions whose Claude is working, each mark breathing in its session's color, the current window's and your session's too, puts a pane's title back when a Kitty graphics query takes its place, keeping titles where setting them redraws no client and dropping those of the panes that are gone as a new one comes, draws popups on the terminal's background, tells tmux that Alacritty and kitty take synchronized updates, and brings the programs its config starts on its own PATH, from a PATH that has none of them";
       script = ''
         # Each $(…) below runs its tmux server in a socket directory of its
         # own (fresh): kill-server returns before the server has exited, and a
@@ -424,10 +424,10 @@ let
         # started on the same socket right after could lose its commands.
         fresh() { TMUX_TMPDIR=$(mktemp -d) && export TMUX_TMPDIR; }
 
-        # The tmux under test brings what its config starts, tmux-tools among
+        # The tmux under test brings what its config starts, tmux-boost among
         # it, on the PATH of every server it starts (helpers); a step run from
         # this shell, outside a server, finds it here.
-        PATH=${tmuxTools}/bin:$PATH
+        PATH=${tmuxBoost}/bin:$PATH
 
         # No explicit -f — let the launcher's flags = [ "-f" "''${permeance.root}/.config/tmux/tmux.conf" ]
         # provide it, so the smoke exercises the launcher's flag routing. start-server
@@ -458,7 +458,7 @@ let
           fresh
           bare() { env -i HOME="$HOME" TMUX_TMPDIR="$TMUX_TMPDIR" PATH=/nonexistent ${self}/bin/tmux "$@"; }
           bare start-server \; set -s exit-empty off \; set-hook -gu client-session-changed \; set-hook -gu session-window-changed
-          for c in tmux tmux-tools tmux-stack tmux-pane-search tmux-session-name fzf awk${pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isLinux " xdg-open"}; do
+          for c in tmux tmux-boost tmux-stack tmux-pane-search tmux-session-name fzf awk${pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isLinux " xdg-open"}; do
             case $(bare run-shell "command -v $c") in
               /nix/store/*) ;;
               *) printf '%s ' "$c" ;;
@@ -520,21 +520,21 @@ let
           esac
         }
 
-        # Every copy goes through tmux-tools copy dedent. y, Y, Enter and a
+        # Every copy goes through tmux-boost copy dedent. y, Y, Enter and a
         # mouse drag pass -CP, so the script's copy is the only paste buffer and
         # clipboard write, and the selection's corners; the copies left on
         # tmux's defaults reach it through copy-command.
         for key in y Y Enter MouseDragEnd1Pane; do
           copy=$(binding copy-mode-vi "$key")
           case "$copy" in
-            *copy-pipe*-CP*"tmux-tools copy dedent"*selection_start_x*) ok "copy-mode-vi $key copies through tmux-tools copy dedent alone, with the selection's corners" ;;
-            *) fail "copy-mode-vi $key is '$copy', expected a copy-pipe -CP through tmux-tools copy dedent with the selection's corners" ;;
+            *copy-pipe*-CP*"tmux-boost copy dedent"*selection_start_x*) ok "copy-mode-vi $key copies through tmux-boost copy dedent alone, with the selection's corners" ;;
+            *) fail "copy-mode-vi $key is '$copy', expected a copy-pipe -CP through tmux-boost copy dedent with the selection's corners" ;;
           esac
         done
         cc=$(fresh; ${tested}/bin/tmux start-server \; show -sv copy-command \; kill-server 2>/dev/null)
         case "$cc" in
-          *"tmux-tools copy dedent"*) ok "copy-command goes through tmux-tools copy dedent" ;;
-          *) fail "copy-command is '$cc', expected tmux-tools copy dedent" ;;
+          *"tmux-boost copy dedent"*) ok "copy-command goes through tmux-boost copy dedent" ;;
+          *) fail "copy-command is '$cc', expected tmux-boost copy dedent" ;;
         esac
 
         # copy dedent on lines a two-column margin indents: whole lines, a
@@ -546,16 +546,16 @@ let
           fresh
           tmux new-session -d sleep 60
           for c in '  a\n    b|0,0,6,1,0' 'a\n    b|2,0,6,1,0' 'a\n    b|6,1,2,0,0' 'a\n  b|2,0,6,1,1' '  a\n    b|' 'bar baz\nnext|4,0,3,1,0'; do
-            printf '%b' "''${c%%|*}" | tmux-tools copy dedent "''${c#*|}"
+            printf '%b' "''${c%%|*}" | tmux-boost copy dedent "''${c#*|}"
             tmux show-buffer
             printf '/'
           done
           tmux kill-server
         ) || true
         if [ "$dedents" = "$(printf 'a\n  b/a\n  b/a\n  b/a\n  b/a\n  b/bar baz\nnext/')" ]; then
-          ok "tmux-tools copy dedent drops the indentation the copied lines share on screen and keeps the rest"
+          ok "tmux-boost copy dedent drops the indentation the copied lines share on screen and keeps the rest"
         else
-          fail "tmux-tools copy dedent made '$dedents' of the six cases"
+          fail "tmux-boost copy dedent made '$dedents' of the six cases"
         fi
 
         # y in copy mode, pressed through an attached client as C-Enter is
@@ -1284,7 +1284,7 @@ let
         fi
 
         # Alt+/ searches the text of every pane, scrollback included, in a
-        # popup (tmux-tools search), and goes to the line picked. Its
+        # popup (tmux-boost search), and goes to the line picked. Its
         # rows, as the popup lists them, without the filler: the current
         # pane's lines first, newest first, each text once and no blank line;
         # then narrow's, whose window had the last output (it prints late a
@@ -1314,7 +1314,7 @@ let
             new-window -d -t =1: -n st "echo 'folded text'; sleep 60" \; \
             new-session -d -s 2 -n narrow -x 20 -y 6 "echo '$wrapped'; echo 'needle three'; tmux wait-for go; echo late; sleep 60" \; \
             set-hook -g client-attached 'wait-for -S attached'
-          tmux run-shell "tmux-tools stack below $(tmux display -p -t =1:st '#{pane_id}')"
+          tmux run-shell "tmux-boost stack below $(tmux display -p -t =1:st '#{pane_id}')"
           for _ in $(seq 50); do
             [ "$(tmux list-panes -s -t =stacks -F x 2>/dev/null | wc -l)" = 1 ] && break
             sleep 0.1
@@ -1329,7 +1329,7 @@ let
             sleep 0.1
           done
 
-          tmux run-shell -t =1:one "tmux-tools search list >$HOME/rows"
+          tmux run-shell -t =1:one "tmux-boost search list >$HOME/rows"
           awk -F '\t' '$6 !~ /^(filler|after) / {
             gsub(/\033\[[0-9;]*m/, "", $5)
             sub(/ +$/, "", $5)
@@ -1338,7 +1338,7 @@ let
           head -n 5 "$HOME/listed"
           tail -n +6 "$HOME/listed" | sort -s -t '|' -k1,1
 
-          FZF_PREVIEW_COLUMNS=30 tmux-tools search preview "$(tmux display -p -t =2: '#{pane_id}')" 0 3 >"$HOME/preview"
+          FZF_PREVIEW_COLUMNS=30 tmux-boost search preview "$(tmux display -p -t =2: '#{pane_id}')" 0 3 >"$HOME/preview"
           {
             awk 'NF { exit } { n++ } END { print n }' "$HOME/preview"
             awk 'NF {
@@ -1384,7 +1384,7 @@ let
             case $(tmux capture-pane -p -t "$beside") in *beside*) break ;; esac
             sleep 0.1
           done
-          tmux-tools search jump "$beside" 0
+          tmux-boost search jump "$beside" 0
           printf '%s %s\n' "$(tmux display -p -c "$client" '#{session_name}:#{window_name} #{pane_in_mode} #{?window_zoomed_flag,zoomed,unzoomed} [#{copy_cursor_line}]')" \
             "$([ "$(tmux display -p -c "$client" '#{pane_id}')" = "$beside" ] && echo on-it)"
           ${pkgs.tmux}/bin/tmux -L outer kill-server
@@ -1510,7 +1510,7 @@ let
         # session 1 that sets ten titles, then sends a query that puts the
         # last back, sends nothing to a client on session 2, from once that
         # client has drawn: what tmux sent it stays put for 0.3 s. The glow
-        # has no plan (@glow_plan, which tmux-tools writes, and this tmux
+        # has no plan (@glow_plan, which tmux-boost writes, and this tmux
         # has none on its PATH), or its sweeps and pulses would redraw the
         # client's bar as the titles come.
         quiet=$(
