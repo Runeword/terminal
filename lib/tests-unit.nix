@@ -87,6 +87,23 @@ in
       ];
     expected = [ ];
   };
+  # A tmux server started in the window dev, run or bdl opens is the working
+  # tree's, as the window is, and not main's: each names the tree in TMUX_FLAKE
+  # (sources/.config/shell/functions/tmux.sh). Lists the ones that don't.
+  testTerminalHelpersNameTheTreesTmux = {
+    expr =
+      let
+        namesTree =
+          name:
+          lib.any (helper: helper.name == name && lib.hasInfix "TMUX_FLAKE=" helper.text) devShellHelpers;
+      in
+      lib.filter (name: !namesTree name) [
+        "dev"
+        "run"
+        "bdl"
+      ];
+    expected = [ ];
+  };
   # dev builds the terminal, then opens it; build only builds and run only
   # opens (devshells/terminal.nix).
   testBuildAndRunDoOneThingEach = {
