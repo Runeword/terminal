@@ -40,10 +40,9 @@
 # preview and open action, and field 4 tags the row H (header) or M (match) so
 # __ripgrep can skip past the non-selectable headers.
 [ -n "$1" ] || exit 0
-# Unlike the preview (where a missing fm-query only drops highlighting), fm-query
-# is essential here: it does the matching. If it is absent (a degraded env -- the
-# wrapper normally puts it on PATH), show a row rather than a silent empty list,
-# which would be indistinguishable from "no matches".
+# fm-query does the matching. If it is absent (a degraded env -- the wrapper
+# normally puts it on PATH), show a row rather than a silent empty list, which
+# would be indistinguishable from "no matches".
 command -v fm-query >/dev/null 2>&1 || {
   printf 'fm-query not found on PATH -- interactive search unavailable\n'
   exit 0
