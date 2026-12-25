@@ -49,7 +49,7 @@ rows() {
 # the session-closed hook closes as soon as it opens, leaves some sessions
 # without a next or a previous one; as does a session 0, which plain tmux
 # names its first session. Either leaves M-n, from a session without a
-# number, no number to give, and so to tmux-tools sessions new (2 3 work).
+# number, no number to give, and so to tmux-boost sessions new (2 3 work).
 order=$(
   row='#{session_name}|#{E:@session_next}|#{E:@session_prev}|#{E:@session_count}|#{E:@session_fresh}|#{E:@session_fresh_ok}|#{E:@session_after}'
   serve 1 2 3 stacks
