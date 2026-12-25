@@ -319,6 +319,8 @@ if [ "$stack_none" = '0:0::off 1:1:3:failed-key ' ] && [ "$stack_asked" = below 
 else
   fail "the start chord left the panes '$stack_none' when tmux-stack opened none (it was asked '$stack_asked'), and '$stack_panes' when the shell's PATH had none: $(cat "$TMPDIR/stack.err")"
 fi
+# cl may hand claude arguments, such as the --model it starts with: which ones
+# is a preference, so only the function it runs is checked.
 if @leaderAliases@/bin/leader-aliases @zsh@/.config/leader-aliases/leader.conf |
   awk -F "$sep" '$1 ~ /^cl +$/ && $5 ~ /^__claude_stack( |$)/ && $6 == "run" { found = 1 } END { exit !found }'; then
   ok "the bundled leader.conf runs __claude_stack with cl"
