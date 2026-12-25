@@ -1,5 +1,61 @@
 #!/bin/bash
 
+# The flake a new tmux server runs from, this repo's, so that a commit here
+# reaches the next server without building the terminal again. Picked as
+# __claude_flake (claude.bash) picks claude's: what TMUX_FLAKE names, such as a
+# commit (github:Runeword/terminal/<rev>) or another checkout; else your
+# checkout in ~/terminal where there is one, as its main branch has it, pushed
+# or not, while what is uncommitted doesn't run; else GitHub's main branch,
+# which Nix looks for a newer commit of at most once an hour. A checkout at a
+# path a flake URL can't take as it is (an absolute path of letters, digits and
+# ._/- only) is passed over.
+__tmux_flake() {
+  local dir=$HOME/terminal
+  if [ -n "${TMUX_FLAKE:-}" ]; then
+    printf '%s' "$TMUX_FLAKE"
+    return
+  fi
+  case "$dir" in
+    [!/]* | *[!A-Za-z0-9._/-]*) ;;
+    *)
+      if [ -e "$dir/.git" ]; then
+        printf '%s' "git+file://$dir?ref=refs/heads/main"
+        return
+      fi
+      ;;
+  esac
+  printf '%s' github:Runeword/terminal
+}
+
+# tmux outside tmux, typed or called by the functions below. With no server
+# running, a command that starts one (tmux alone, new, new-session) runs
+# __tmux_flake's tmux, which the server keeps until it ends: Nix finds it in
+# 50 ms while main stays put, and builds what changed when it moved. All else,
+# an option before the command (-L) included, and everything once a server
+# runs, is the tmux on the PATH, the terminal's own, so attaching never waits
+# for Nix. The terminal's own starts too, rather than none, when Nix can't
+# build the flake's: offline before a first fetch, or a commit that fails. A
+# pane has no such function: its tmux is the server's, and claude.bash takes
+# its full path (command -v).
+if [ -z "${TMUX:-}" ]; then
+  tmux() {
+    local flake out
+    case "${1:-new}" in
+      new | new-session)
+        if ! command tmux list-sessions >/dev/null 2>&1; then
+          flake=$(__tmux_flake)
+          if out=$(nix build --no-link --print-out-paths "$flake#tmux"); then
+            "$out/bin/tmux" "$@"
+            return
+          fi
+          echo "tmux: nix could not build $flake#tmux, so the terminal's own starts" >&2
+        fi
+        ;;
+    esac
+    command tmux "$@"
+  }
+fi
+
 # The sessions but stacks, where the folded panes of a stack wait (tmux's
 # stacked panes): no session key lists it, goes to it, or moves a window into
 # it. Takes list-sessions' own arguments. tmux runs its own session steps
