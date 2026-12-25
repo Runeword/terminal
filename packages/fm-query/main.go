@@ -1,10 +1,11 @@
 // Command fm-query is the matcher behind the interactive search (fm_rg.sh)
-// and its preview (fm_preview.sh), so the search, the list and the preview
-// share one parser and one matcher:
+// and the preview beside it and the file picker, so the search, the list and
+// the preview share one parser and one matcher:
 //
-//	fm-query prefilter QUERY     # the regex fm_rg.sh hands rg
-//	fm-query rows QUERY  <rg     # the matching lines, as fm_rg.sh's rows
-//	fm-query mark QUERY  <text   # the preview, the query's terms reverse-videoed
+//	fm-query prefilter QUERY              # the regex fm_rg.sh hands rg
+//	fm-query rows QUERY  <rg              # the matching lines, as fm_rg.sh's rows
+//	fm-query preview PATH [LINE [QUERY]]  # the preview of a file or folder (preview.go)
+//	fm-query mark QUERY  <text            # text, the query's terms reverse-videoed
 //
 // The query is fzf's extended-search syntax, matched as fzf 0.74 matches it:
 // whitespace separates AND terms; a bare term is fuzzy ("cfg" finds
@@ -30,7 +31,7 @@ import (
 	"os"
 )
 
-var errUsage = errors.New("usage: fm-query prefilter|rows|mark QUERY")
+var errUsage = errors.New("usage: fm-query prefilter|rows|mark QUERY, or preview PATH [LINE [QUERY]]")
 
 func main() {
 	if err := run(os.Args[1:], os.Stdin, os.Stdout); err != nil {
@@ -40,8 +41,12 @@ func main() {
 }
 
 // run is the command line: an older fm_rg.sh's one-argument form is refused,
-// as is anything but a subcommand and its query.
+// as is anything but a subcommand and its arguments.
 func run(args []string, stdin io.Reader, stdout io.Writer) error {
+	if len(args) >= 2 && len(args) <= 4 && args[0] == "preview" {
+		args = append(args, "", "")
+		return preview(stdout, args[1], args[2], args[3])
+	}
 	if len(args) != 2 {
 		return errUsage
 	}
