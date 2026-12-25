@@ -7,14 +7,16 @@
 # Nix copies.
 
 # godc (and gow when it stops) clears the Go dev builds that shadow the
-# Nix copies: every compiled binary in .direnv/bin, not nix-direnv's script.
+# Nix copies: every compiled binary in .direnv/bin, Linux's (ELF) and macOS's
+# (Mach-O), not nix-direnv's script.
 bin=$HOME/terminal/.direnv/bin
 mkdir -p "$bin"
 printf '\177ELF' >"$bin/stale"
+printf '\317\372\355\376' >"$bin/stale-mac"
 printf '#!/bin/sh\n' >"$bin/nix-direnv-reload"
 @zsh@/bin/zsh -f -c '. @zsh@/.config/shell/functions/go.bash; __go_dev clean' >/dev/null
-if [ ! -e "$bin/stale" ] && [ -e "$bin/nix-direnv-reload" ]; then
-  ok "godc clears compiled dev builds and keeps nix-direnv-reload"
+if [ ! -e "$bin/stale" ] && [ ! -e "$bin/stale-mac" ] && [ -e "$bin/nix-direnv-reload" ]; then
+  ok "godc clears compiled dev builds, Linux's and macOS's, and keeps nix-direnv-reload"
 else
   fail "godc does not clear exactly the compiled dev builds"
 fi
