@@ -2,32 +2,40 @@ package main
 
 import (
 	"fmt"
+	"math"
 	"math/rand/v2"
 	"os"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // glowSteps is the length of the glow's clock: tmux shows a plan's frames
 // 100 ms each, round from step 0 to 5999 every 10 minutes.
 const glowSteps = 6000
 
+// glowSettle is how long after a sweep's last frame a kick sets its plan
+// again without the sweep: tmux draws by the clock read here, and this
+// covers the time tmux takes to set the plan.
+const glowSettle = 300 * time.Millisecond
+
 // runGlow is tmux-tools glow <step>: the plan of the glow under the current
 // window (tools/status.conf, @glow), which tmux only draws, a frame at a time.
 //
-//	glow plan [<session>]  plan the sweeps of a session, or of every session
+//	glow plan [<session>]  plan the pulses of a session, or of every session
 //	                       but stacks, from now on (a config load, a change of
-//	                       the glow's settings)
-//	glow kick <session>    plan them with a sweep now (a switch)
+//	                       the pulses' settings)
+//	glow kick <session>    plan them after a sweep now (a switch), then again
+//	                       without it once it is over
 //	glow now               print the clock's step
 func runGlow(args []string) {
 	r := rand.New(rand.NewPCG(rand.Uint64(), rand.Uint64()))
 	switch arg(args, 0) {
 	case "plan":
-		planGlow(execTmux{}, arg(args, 1), false, r)
+		planGlow(execTmux{}, arg(args, 1), false, r, time.Sleep)
 	case "kick":
 		if arg(args, 1) != "" {
-			planGlow(execTmux{}, arg(args, 1), true, r)
+			planGlow(execTmux{}, arg(args, 1), true, r, time.Sleep)
 		}
 	case "now":
 		if ms := monotonicMs(); ms >= 0 {
@@ -45,23 +53,23 @@ func glowStep(ms int64) int64 {
 
 // glowSettings are what a plan is made from: a session's settings
 // (tools/status.conf), and the width of its current window's part of the
-// line, which a sweep has to cross before the next one starts.
+// line, which a switch's sweep crosses.
 type glowSettings struct {
-	way                  string // any, right, left, out or in
-	speedMin, speedMax   int    // cells a second
-	switchMin, switchMax int    // cells a second, of the sweep a switch starts
-	gapMin, gapMax       int    // steps from one sweep's start to the next's
-	width                int    // cells
+	way                string // any, right, left, out or in: a switch's sweep
+	speedMin, speedMax int    // cells a second: a switch's sweep
+	pulseMin, pulseMax int    // steps a pulse lasts
+	restMin, restMax   int    // steps the line is still between two pulses
+	width              int    // cells
 }
 
 // glowInputs is the format that tmux expands, in a session, into the
 // fields readGlowSettings takes.
-const glowInputs = "#{@glow_way} #{@glow_speed_min} #{@glow_speed_max} #{@glow_switch_speed_min} #{@glow_switch_speed_max} #{@glow_gap_min} #{@glow_gap_max} #{w:#{E:@glow_line}}"
+const glowInputs = "#{@glow_way} #{@glow_speed_min} #{@glow_speed_max} #{@glow_pulse_min} #{@glow_pulse_max} #{@glow_rest_min} #{@glow_rest_max} #{w:#{E:@glow_line}}"
 
 // readGlowSettings takes the settings from glowInputs as tmux expanded it,
 // each that is missing or out of range as it is by default.
 func readGlowSettings(line string) glowSettings {
-	s := glowSettings{way: "any", speedMin: 5, speedMax: 40, switchMin: 30, switchMax: 40, gapMin: 25, gapMax: 55, width: 10}
+	s := glowSettings{way: "any", speedMin: 30, speedMax: 40, pulseMin: 15, pulseMax: 25, restMin: 25, restMax: 55, width: 10}
 	f := strings.Fields(line)
 	if len(f) != 8 {
 		return s
@@ -71,16 +79,19 @@ func readGlowSettings(line string) glowSettings {
 	}
 	n := make([]int, 7)
 	for i, v := range f[1:] {
-		n[i], _ = strconv.Atoi(v)
+		var err error
+		if n[i], err = strconv.Atoi(v); err != nil {
+			n[i] = -1
+		}
 	}
 	if n[0] >= 1 && n[1] >= n[0] {
 		s.speedMin, s.speedMax = n[0], n[1]
 	}
 	if n[2] >= 1 && n[3] >= n[2] {
-		s.switchMin, s.switchMax = n[2], n[3]
+		s.pulseMin, s.pulseMax = n[2], n[3]
 	}
-	if n[4] >= 1 && n[5] >= n[4] {
-		s.gapMin, s.gapMax = n[4], n[5]
+	if n[4] >= 0 && n[5] >= n[4] {
+		s.restMin, s.restMax = n[4], n[5]
 	}
 	if n[6] >= 0 {
 		s.width = n[6]
@@ -88,60 +99,64 @@ func readGlowSettings(line string) glowSettings {
 	return s
 }
 
-// sweep is one sweep of a plan: it starts at step start, of the clock or
-// past it, its first step lead steps in, and lasts gap steps, the next one
-// starting then; it goes way (r, l, o or i) at rate cells a second.
+// sweep is a switch's sweep: it starts at step start, its first frame lead
+// steps into it, so that its light is on the part from that frame, and goes
+// way (r, l, o or i) at rate cells a second until its light has left the
+// part, steps steps in, the lead's among them. The zero sweep has no frames.
 type sweep struct {
-	start, lead, gap, rate int
-	way                    byte
+	start, lead, steps, rate int
+	way                      byte
 }
 
-// glowSweeps are a session's sweeps from the step now on, round the clock. A
-// sweep starts every gapMin to gapMax steps, each its own way and speed,
-// speedMin to speedMax cells a second, or faster when that is too slow to
-// cross the part before the next one starts. A kick starts one now, at
-// switchMin to switchMax cells a second, a step or two in, so that its light
-// is on the part from its first step; otherwise the line is still for up to
-// a gap first.
-func glowSweeps(now int, s glowSettings, kick bool, r *rand.Rand) []sweep {
-	var sweeps []sweep
-	start := now
-	if !kick {
-		start += r.IntN(s.gapMax + 1)
-	}
-	for start < now+glowSteps {
-		sw := sweep{start: start, gap: s.gapMin + r.IntN(s.gapMax-s.gapMin+1), way: glowWay(s.way, r)}
-		low, high := s.speedMin, s.speedMax
-		switched := kick && len(sweeps) == 0
-		if switched {
-			low, high = s.switchMin, s.switchMax
-		}
-		sw.rate = glowFit(low+r.IntN(high-low+1), s.width, sw.gap)
-		if switched {
-			sw.lead = (10 + sw.rate - 1) / sw.rate
-		}
-		sweeps = append(sweeps, sw)
-		start += sw.gap
-	}
-	return sweeps
+// glowKick is the sweep a switch starts at the step now, its way the
+// setting's, or any of the four, at speedMin to speedMax cells a second.
+func glowKick(now int, s glowSettings, r *rand.Rand) sweep {
+	rate := s.speedMin + r.IntN(s.speedMax-s.speedMin+1)
+	return sweep{start: now, lead: (10 + rate - 1) / rate, steps: glowSweep(s.width, rate), rate: rate, way: glowWay(s.way, r)}
 }
 
-// glowPlan is the sweeps as an entry for each step of the clock, by step:
-// for a step of a sweep, its way, the cell its front edge is on, counted
-// from where it came in, and the light's width, the cells the edge passed in
-// that step, one at least ("r12.2"), up to the next sweep, as tmux draws the
-// line still once the band is past the part; before the first, "-".
-func glowPlan(now int, sweeps []sweep) []string {
+// pulse is one pulse of a plan: from step start, of the clock or past it,
+// the part lights up whole and fades back, over steps steps.
+type pulse struct{ start, steps int }
+
+// glowPulses are a session's pulses from the step from on, up to round the
+// clock from the step now: each pulseMin to pulseMax steps long, the line
+// still restMin to restMax steps between two.
+func glowPulses(from, now int, s glowSettings, r *rand.Rand) []pulse {
+	var pulses []pulse
+	for start := from; start < now+glowSteps; {
+		p := pulse{start: start, steps: s.pulseMin + r.IntN(s.pulseMax-s.pulseMin+1)}
+		pulses = append(pulses, p)
+		start += p.steps + s.restMin + r.IntN(s.restMax-s.restMin+1)
+	}
+	return pulses
+}
+
+// glowPlan is an entry for each step of the clock, by step, round from the
+// step now: the sweep's (glowEntry), then each pulse's, the part's light in
+// tenths of the way to the sweep's ("7", glowLevel), and "0", the line still,
+// at every other step.
+func glowPlan(now int, sw sweep, pulses []pulse) []string {
 	entries := make([]string, glowSteps)
 	for i := range entries {
-		entries[i] = "-"
+		entries[i] = "0"
 	}
-	for _, sw := range sweeps {
-		for j := sw.start; j < sw.start+sw.gap && j < now+glowSteps; j++ {
-			entries[j%glowSteps] = glowEntry(sw.way, j-sw.start+sw.lead, sw.rate)
+	for q := sw.lead; q < sw.steps && q-sw.lead < glowSteps; q++ {
+		entries[(sw.start+q-sw.lead)%glowSteps] = glowEntry(sw.way, q, sw.rate)
+	}
+	for _, p := range pulses {
+		for q := 0; q < p.steps && p.start+q < now+glowSteps; q++ {
+			entries[(p.start+q)%glowSteps] = strconv.Itoa(glowLevel(q, p.steps))
 		}
 	}
 	return entries
+}
+
+// glowLevel is the part's light at step q of a pulse steps steps long, in
+// tenths of the way to the light of a sweep's band: from none up to all of
+// it and back, eased on a cosine.
+func glowLevel(q, steps int) int {
+	return int(math.Round(5 * (1 - math.Cos(2*math.Pi*float64(q)/float64(steps)))))
 }
 
 // glowWay is a sweep's way as an entry writes it: the setting's, or any of
@@ -155,8 +170,8 @@ func glowWay(setting string, r *rand.Rand) byte {
 }
 
 // glowEntry is the entry for step q of a sweep at rate cells a second: its
-// front edge on cell q × rate / 10 (rounded down), the light on the cells it
-// passed in the step, one at least.
+// way, its front edge on cell q × rate / 10 (rounded down), and the light on
+// the cells it passed in the step, one at least ("r12.2").
 func glowEntry(way byte, q, rate int) string {
 	edge, before := q*rate/10, 0
 	if q > 0 {
@@ -181,22 +196,17 @@ func glowSweep(width, rate int) int {
 	}
 }
 
-// glowFit is the speed, rate or faster, at which a sweep leaves a part width
-// cells wide within steps steps.
-func glowFit(rate, width, steps int) int {
-	for glowSweep(width, rate) > steps {
-		rate++
-	}
-	return rate
-}
-
-// planGlow plans the session's sweeps, or every session's but stacks, and
-// sets each session's @glow_plan to the plan as frames, which tmux shows in
-// turn, 100 ms each, on the clock the plan is made against (#{A:...}). A
-// plan is too long for a command line, so tmux reads the set-options from a
-// file (source-file), in one go. A session that is gone is left out, and
-// with no clock, nothing is planned.
-func planGlow(t runner, session string, kick bool, r *rand.Rand) {
+// planGlow plans the session's glow, or every session's but stacks: its
+// pulses round the clock, after a sweep at once for a kick. It sets each
+// session's @glow_plan to the plan as frames, which tmux shows in turn,
+// 100 ms each, on the clock the plan is made against (#{A:...}), and its
+// @glow_token to this run's. A plan comes round every 10 minutes, so once a
+// kick's sweep is over it sets the plan again without the sweep, unless
+// another run has set one since (the token is that run's): a sweep comes on
+// a switch alone. A plan is too long for a command line, so tmux reads the
+// commands from a file (source-file), in one go. A session that is gone is
+// left out, and with no clock, nothing is planned.
+func planGlow(t runner, session string, kick bool, r *rand.Rand, sleep func(time.Duration)) {
 	sessions := []string{session}
 	if session == "" {
 		out, _ := t.run([]string{"list-sessions", "-F", "#{session_id} #{session_name}"})
@@ -207,7 +217,9 @@ func planGlow(t runner, session string, kick bool, r *rand.Rand) {
 			}
 		}
 	}
-	var cmds strings.Builder
+	token := strconv.FormatUint(r.Uint64(), 36)
+	var plans, settled strings.Builder
+	wait := 0
 	for _, id := range sessions {
 		line, err := t.run([]string{"display-message", "-p", "-t", id, glowInputs})
 		if err != nil {
@@ -218,23 +230,47 @@ func planGlow(t runner, session string, kick bool, r *rand.Rand) {
 			return
 		}
 		now := int(glowStep(ms))
-		plan := glowPlan(now, glowSweeps(now, readGlowSettings(line), kick, r))
-		fmt.Fprintf(&cmds, "set-option -t '%s' @glow_plan '#{A:%s}'\n", id, strings.Join(plan, ","))
+		s := readGlowSettings(line)
+		var sw sweep
+		from := now
+		if kick {
+			sw = glowKick(now, s, r)
+			from += sw.steps - sw.lead + s.restMin + r.IntN(s.restMax-s.restMin+1)
+		} else {
+			from += r.IntN(s.restMax + 1)
+		}
+		pulses := glowPulses(from, now, s, r)
+		fmt.Fprintf(&plans, "set-option -t '%s' @glow_plan '#{A:%s}'\nset-option -t '%s' @glow_token %s\n", id, strings.Join(glowPlan(now, sw, pulses), ","), id, token)
+		if kick {
+			fmt.Fprintf(&settled, "if-shell -F -t '%s' '#{==:#{@glow_token},%s}' { set-option -t '%s' @glow_plan '#{A:%s}' }\n", id, token, id, strings.Join(glowPlan(now, sweep{}, pulses), ","))
+			wait = max(wait, min(sw.steps-sw.lead, glowSteps))
+		}
 	}
-	if cmds.Len() == 0 {
+	if !sourceGlow(t, plans.String()) || settled.Len() == 0 {
 		return
+	}
+	sleep(time.Duration(wait)*100*time.Millisecond + glowSettle)
+	sourceGlow(t, settled.String())
+}
+
+// sourceGlow has tmux run the commands from a file, gone once tmux read it,
+// and reports whether it did.
+func sourceGlow(t runner, cmds string) bool {
+	if cmds == "" {
+		return false
 	}
 	f, err := os.CreateTemp("", "tmux-glow-*.conf")
 	if err != nil {
-		return
+		return false
 	}
 	defer func() { _ = os.Remove(f.Name()) }()
-	if _, err := f.WriteString(cmds.String()); err != nil {
+	if _, err = f.WriteString(cmds); err != nil {
 		_ = f.Close()
-		return
+		return false
 	}
-	if err := f.Close(); err != nil {
-		return
+	if err = f.Close(); err != nil {
+		return false
 	}
-	_, _ = t.run([]string{"source-file", f.Name()})
+	_, err = t.run([]string{"source-file", f.Name()})
+	return err == nil
 }
