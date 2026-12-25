@@ -147,11 +147,13 @@ let
   # grey's for one with none: the color as Alacritty draws dim text, each
   # channel at 66% (dim, below), with the chroma that leaves cut to half
   # (chroma), in OKLab, its lightness kept: greyer, not only darker. Then the
-  # glow's (status-format[1]), picked the same way: @color_glow, the middle of
-  # its band, the color taken half the way to white in OKLab (glow), its
-  # lightness and its chroma alike, about as much lighter as the shimmer of
-  # Claude's spinner is than its orange; and @color_glow_edge, either side of
-  # it, a quarter of the way (edge). The smoke test checks tmux.conf's against
+  # glow's (status-format[1]), picked the same way: @color_glow0, the line's
+  # own color, the session's or the grey, and @color_glow1 to 10 (levels), a
+  # tenth to all of the light of a sweep's band, the color taken half the way
+  # to white in OKLab (glow), its lightness and its chroma alike, about as
+  # much lighter as the shimmer of Claude's spinner is than its orange: the
+  # light of a pulse, each tenth, and of a sweep's band, all of it in the
+  # middle and half either side. The smoke test checks tmux.conf's against
   # it.
   paletteColors = pkgs.writeText "tmux-palette.awk" ''
     function hex(s,    v, i) {
@@ -214,7 +216,7 @@ let
       for (j = NR - 1; j >= 1; j--) s = sprintf("#{?#{==:#{@color},%s},%s,%s}", c[j], made(f, c[j], t), s)
       return s
     }
-    BEGIN { pi = atan2(0, -1); n = 24; lo = 0.4; dim = 0.66; chroma = 0.5; glow = 0.5; edge = 0.25 }
+    BEGIN { pi = atan2(0, -1); n = 24; lo = 0.4; dim = 0.66; chroma = 0.5; glow = 0.5; levels = 10 }
     { c[NR] = $1 }
     END {
       for (j = 1; j <= NR; j++) {
@@ -230,8 +232,8 @@ let
       for (j = NR - 1; j >= 1; j--) chain = sprintf("#{?#{==:#{@color},%s},#{E:@breath%d},%s}", c[j], j, chain)
       printf "set -g @claude_breath '%s'\n", chain
       printf "set -g @color_muted '%s'\n", picker("muted")
-      printf "set -g @color_glow '%s'\n", picker("lifted", glow)
-      printf "set -g @color_glow_edge '%s'\n", picker("lifted", edge)
+      printf "set -g @color_glow0 '#{?@color,#{@color},%s}'\n", c[NR]
+      for (k = 1; k <= levels; k++) printf "set -g @color_glow%d '%s'\n", k, picker("lifted", glow * k / levels)
     }
   '';
   # A test too big for a Nix string, beside the smoke one: tests/<name>.sh, a
