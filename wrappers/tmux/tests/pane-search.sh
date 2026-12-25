@@ -12,7 +12,7 @@
 # config-less tmux, which plays the terminal. Each block runs in $(…), which
 # a failing command ends without ending the check.
 
-PATH=@tmux@/bin:@tmuxPaneSearch@/bin:@tmuxTools@/bin:@fzf@/bin:$PATH
+PATH=@tmux@/bin:@tmuxPaneSearch@/bin:@tmuxBoost@/bin:@fzf@/bin:$PATH
 export XDG_STATE_HOME=$HOME/state
 TMUX_TMPDIR=$(mktemp -d) && export TMUX_TMPDIR
 outer() { @plainTmux@/bin/tmux -L term "$@"; }
