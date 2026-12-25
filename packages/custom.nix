@@ -1,4 +1,4 @@
-{ pkgs }:
+{ pkgs, tmuxBoost }:
 
 [
   (pkgs.buildGoModule {
@@ -45,14 +45,15 @@
   # larger.
   (import ./tmux-session-name { inherit pkgs; })
   # What the tmux tools (sources/.config/tmux/tools) do outside tmux, one
-  # subcommand each: the steps of the stacked panes (M-h, Alt+Shift+Z, a
-  # header's sync and release) and their headers, the sessions' and windows'
-  # steps, the search through every pane's text, and copy mode's copies and
-  # links; the stack's steps also as tmux-stack, the name claude.bash runs.
+  # subcommand each (github:Runeword/tmux-boost): the steps of the stacked
+  # panes (M-h, Alt+Shift+Z, a header's sync and release) and their headers,
+  # the sessions' and windows' steps, the search through every pane's text,
+  # and copy mode's copies and links; the stack's steps also as tmux-stack,
+  # the name claude.bash runs.
   # The tmux wrapper puts it on its server's PATH itself (wrappers/tmux,
   # helpers); here it is on the terminal's too, for a tmux server started
   # before the rebuild that brought it, as above.
-  (import ./tmux-tools { inherit pkgs; })
+  tmuxBoost
   # The pane search behind Alt+?, which finds a pane from a few words by its
   # titles, folders and AI names and what it printed lately, by the words and
   # by what they mean (a 23 MB model and ONNX Runtime, pinned in its
