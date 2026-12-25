@@ -1,8 +1,19 @@
 #!/bin/sh
 
+# Prints its arguments as the words of a command, each quoted and after a
+# space, so that whatever a name holds, a quote or a newline, stays in its word.
+# The . keeps a name's last newlines, which $(...) drops.
+__fm_words() {
+  local word
+  for word; do
+    word=$(printf '%s.' "$word" | sed "s/'/'\\\\''/g")
+    printf " '%s'" "${word%.}"
+  done
+}
+
 __open_file() {
   # Select file(s) with fzf, if no selection do nothing
-  local selected_files sd ret
+  local quoted item sd
   # The preview's temp files go in a dir of this session, removed when fzf
   # exits: fzf SIGKILLs a superseded preview, which can't clean up itself.
   sd=$(mktemp -d "${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/fm_open.XXXXXX") || sd=
@@ -10,7 +21,9 @@ __open_file() {
   # patterns at the working directory, so it is added there only.
   set --
   [ "$PWD" = "$HOME" ] && set -- --ignore-file "$PERMEANCE_TREE/.config/shell/scripts/fm_home.ignore"
-  selected_files=$(
+  # fzf separates its picks with NULs, as a name can hold a newline.
+  # shellcheck disable=SC3045 # bash and zsh source this file; sh never runs it
+  quoted=$(
     fd \
       -0 \
       --hidden \
@@ -20,6 +33,7 @@ __open_file() {
       "$@" |
       FM_SESSION_DIR=$sd fzf \
         --read0 \
+        --print0 \
         --height 70% \
         --border none \
         --prompt='  ' \
@@ -35,40 +49,36 @@ __open_file() {
         --preview "$PERMEANCE_TREE/.config/shell/scripts/fm_preview.sh {}" \
         --preview-window right,55%,border-none,~2 \
         --bind='ctrl-a:select-all' \
-        --bind='ctrl-o:execute(nohup setsid cursor ./{} > /dev/null 2>&1 &)'
+        --bind='ctrl-o:execute(nohup setsid cursor ./{} > /dev/null 2>&1 &)' |
+      while IFS= read -r -d '' item; do __fm_words "$item"; done
   )
-  ret=$?
   [ -n "$sd" ] && rm -rf -- "$sd"
-  [ "$ret" -eq 0 ] || return 1
+  [ -n "$quoted" ] || return 1
+  eval "set --$quoted"
 
   # If single directory selected, cd into it. History entries quote each name, so
   # recalling one reaches the same path, spaces and quotes included.
-  local quoted
-  if [ "$(printf '%s\n' "$selected_files" | wc -l)" -eq 1 ] && [ -d "$selected_files" ]; then
-    cd "$selected_files" || return 1
-    quoted=$(printf '%s\n' "$selected_files" | sed "s/'/'\\\\''/g; s/.*/'&'/")
-    [ "$BASH_VERSION" ] && history -s "cd $quoted"
-    [ "$ZSH_VERSION" ] && print -rs -- "cd $quoted"
+  if [ "$#" -eq 1 ] && [ -d "$1" ]; then
+    cd "$1" || return 1
+    [ "$BASH_VERSION" ] && history -s "cd$quoted"
+    [ "$ZSH_VERSION" ] && print -rs -- "cd$quoted"
     return 0
   fi
 
   # Else open files in editor
-  local files_only
-  files_only=$(printf '%s\n' "$selected_files" | while IFS= read -r item; do
-    [ -f "$item" ] && printf '%s\n' "$item"
-  done)
+  for item; do
+    shift
+    [ -f "$item" ] && set -- "$@" "$item"
+  done
+  [ "$#" -gt 0 ] || return 1
 
-  [ "$files_only" = "" ] && return 1
-
-  # One argument per line: plain xargs splits a name at its spaces and stops at a
-  # quote in it. After --: fd's names are relative (--strip-cwd-prefix drops its
-  # ./), and nvim runs a +cmd argument, so a file named "+so x.vim" would source
-  # x.vim. ctrl-o hands cursor ./{} instead: it reads a leading tunnel as its
-  # subcommand too.
-  printf '%s\n' "$files_only" | tr '\n' '\0' | xargs -0 "$EDITOR" -- || return 1
-  quoted=$(printf '%s\n' "$files_only" | sed "s/'/'\\\\''/g; s/.*/'&'/" | tr '\n' ' ')
-  [ "$BASH_VERSION" ] && history -s "$EDITOR -- ${quoted% }"
-  [ "$ZSH_VERSION" ] && print -rs -- "$EDITOR -- ${quoted% }"
+  # After --: fd's names are relative (--strip-cwd-prefix drops its ./), and nvim
+  # runs a +cmd argument, so a file named "+so x.vim" would source x.vim. ctrl-o
+  # hands cursor ./{} instead: it reads a leading tunnel as its subcommand too.
+  printf '%s\0' "$@" | xargs -0 "$EDITOR" -- || return 1
+  quoted=$(__fm_words "$@")
+  [ "$BASH_VERSION" ] && history -s "$EDITOR --$quoted"
+  [ "$ZSH_VERSION" ] && print -rs -- "$EDITOR --$quoted"
 }
 
 # find -L . \
