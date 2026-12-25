@@ -148,11 +148,11 @@ let
   # channel at 66% (dim, below), with the chroma that leaves cut to half
   # (chroma), in OKLab, its lightness kept: greyer, not only darker. Then the
   # glow's (status-format[1]), picked the same way: @color_glow, the middle of
-  # its band, the color taken half the way to white in OKLab (glow), its
-  # lightness and its chroma alike, about as much lighter as the shimmer of
-  # Claude's spinner is than its orange; and @color_glow_edge, either side of
-  # it, a quarter of the way (edge). The smoke test checks tmux.conf's against
-  # it.
+  # its band, the color taken 85% of the way to white in OKLab (glow), its
+  # lightness and its chroma alike, all but white with a hint of the color, so
+  # that the light stands out of the thin line at a glance; and
+  # @color_glow_edge, either side of it, half the way (edge). The smoke test
+  # checks tmux.conf's against it.
   paletteColors = pkgs.writeText "tmux-palette.awk" ''
     function hex(s,    v, i) {
       v = 0
@@ -214,7 +214,7 @@ let
       for (j = NR - 1; j >= 1; j--) s = sprintf("#{?#{==:#{@color},%s},%s,%s}", c[j], made(f, c[j], t), s)
       return s
     }
-    BEGIN { pi = atan2(0, -1); n = 24; lo = 0.4; dim = 0.66; chroma = 0.5; glow = 0.5; edge = 0.25 }
+    BEGIN { pi = atan2(0, -1); n = 24; lo = 0.4; dim = 0.66; chroma = 0.5; glow = 0.85; edge = 0.5 }
     { c[NR] = $1 }
     END {
       for (j = 1; j <= NR; j++) {
@@ -370,7 +370,7 @@ let
       };
     };
     passthru.tests.stacks = topic "stacks" {
-      description = "The stacks: tmux opens the pane below on Alt+H, in three tmux calls, into a stack unless its column holds panes side by side, from a zoomed pane too, in one step that shows the new pane only where it stays, with its session's environment, in the directory of the pane it is pressed in, goes to the next and previous pane on Ctrl+Tab and Ctrl+Shift+Tab, through a stack's panes in tmux alone, waiting on no lock, as a click on a header's title and M-w/M-W in a stack do, and resizes no pane as it switches, nor takes a working Claude's mark off the bar for a redraw as it folds the Claude away, stacks a column's panes on Alt+Shift+Z, in two tmux calls, the focused one open under a list of the stack's titles, its own on the middle line, the last with two, the previous pane's right above it and the next pane's right under it, so that Ctrl+Tab goes down the list as down a column, each a plain line led by its pane's number in the stack, which a click opens, the border under the list in the focus colour and no empty row at the window's bottom, the folded panes waiting in a session of their own that the session keys leave out, the list drawn again, once, for every change to its stack and for none to another's, those that come while it draws included, each draw one tmux call, a header leaving no wait behind as it ends, and unstacks them again, in two calls too, a header that goes after its stack was taken apart leaving the window's panes as they are, the steps that change a stack taking turns on a lock that one which dies leaves to the others at once, the steps and headers running in Go (tmux-tools stack)";
+      description = "The stacks: tmux opens the pane below on Alt+H, in three tmux calls, into a stack unless its column holds panes side by side, from a zoomed pane too, in one step that shows the new pane only where it stays, with its session's environment, in the directory of the pane it is pressed in, goes to the next and previous pane on Ctrl+Tab and Ctrl+Shift+Tab, through a stack's panes in tmux alone, waiting on no lock, as a click on a header's title and M-w/M-W in a stack do, and resizes no pane as it switches, nor takes a working Claude's mark off the bar for a redraw as it folds the Claude away, opens the next pane in the place of one that closes on its own in the redraw that drops it, with no error over the bar, stacks a column's panes on Alt+Shift+Z, in two tmux calls, the focused one open under a list of the stack's titles, its own on the middle line, the last with two, the previous pane's right above it and the next pane's right under it, so that Ctrl+Tab goes down the list as down a column, each a plain line led by its pane's number in the stack, which a click opens, the border under the list in the focus colour and no empty row at the window's bottom, the folded panes waiting in a session of their own that the session keys leave out, the list drawn again, once, for every change to its stack and for none to another's, those that come while it draws included, each draw one tmux call, a header leaving no wait behind as it ends, and unstacks them again, in two calls too, a header that goes after its stack was taken apart leaving the window's panes as they are, the steps that change a stack taking turns on a lock that one which dies leaves to the others at once, the steps and headers running in Go (tmux-tools stack)";
       replacements = {
         tmux = tested;
         plainTmux = pkgs.tmux;
@@ -380,10 +380,11 @@ let
       };
     };
     passthru.tests.glow = topic "glow" {
-      description = "The glow under the current window: lighter ─ between two half-lit ones run along the current window's part of the line under the window list, rightwards, leftwards, mirrored, outwards, a light from the part's middle to each end, or inwards, a light from each end to the middle, 5 to 40 cells a second, a step every 100 ms, the light as wide as the cells it passed in a step, one at least, from where its first edge comes onto the part to where its last leaves it, over the ─ alone, then the line rests until the next sweep, under the first, a middle and the last window, a part of odd width included, in the bar's grey for a session with no color, as each step expands with the clock pinned and as an attached client draws it with the clock running, the other windows' parts left as they are; each sweep its own way, right, left, out or in, at a speed of its own, 5 to 40 cells a second, some slow and some fast, and starting 2.5 to 5.5 s after the one before it, all three varying all through the clock's 10 minutes; and the bar, drawn every 100 ms, measures the widths its label and pad are laid out from once a place it draws them, and the glow reads the clock and the part's width once a frame";
+      description = "The glow under the current window: lighter ─ between two half-lit ones run along the current window's part of the line under the window list, rightwards, leftwards, mirrored, outwards, a light from the part's middle to each end, or inwards, a light from each end to the middle, 5 to 40 cells a second, a step every 100 ms, the light as wide as the cells it passed in a step, one at least, from where its first edge comes onto the part to where its last leaves it, over the ─ alone, then the line rests until the next sweep, under the first, a middle and the last window, a part of odd width included, in the bar's grey for a session with no color, as each step expands with the clock pinned and as an attached client draws it with the clock running, the other windows' parts left as they are; each sweep its own way, right, left, out or in, at a speed of its own, 5 to 40 cells a second, some slow and some fast, and starting 2.5 to 5.5 s after the one before it, all three varying all through the clock's 10 minutes; a switch to a window, through the hook and tmux-tools, sweeping under it at once from its first steps, a kick keeping out a scheduled sweep within a slot of it; and the bar, drawn every 100 ms, measures the widths its label and pad are laid out from once a place it draws them, and the glow reads the clock and the part's width once a frame";
       replacements = {
         tmux = tested;
         plainTmux = pkgs.tmux;
+        inherit tmuxTools;
       };
     };
     passthru.tests.kitty = permeance.tests.mkSmoke {
