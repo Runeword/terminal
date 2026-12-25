@@ -56,8 +56,10 @@ __git_clone() {
   local repo_url="${2:-$(__paste)}" # Use the clipboard's URL (pbpaste or wl-paste) if none is given
   local base_dir="${HOME}/${1}"
   mkdir -p "$base_dir" # Create the base directory if it doesn't exist
-  git clone "$repo_url" "$base_dir/$(basename "$repo_url" .git)"
-  builtin cd "$base_dir/$(basename "$repo_url" .git)" || return # Change into the cloned directory
+  # After --: the clipboard can hold anything, and git reads what starts with -
+  # as an option.
+  git clone -- "$repo_url" "$base_dir/$(basename -- "$repo_url" .git)"
+  builtin cd "$base_dir/$(basename -- "$repo_url" .git)" || return # Change into the cloned directory
 }
 
 # Normalize a git remote URL ($1), of any form, to its web page,
@@ -656,14 +658,14 @@ __git_log() {
   # commit's row has its author and date, so its preview is the diff alone
   # ({3} is the row's hash, see below), with no first line to keep (no ~1):
   # --format= leaves out the header, and sed the blank line delta puts before
-  # the diff.
+  # the diff (macOS's sed takes no d} without a ; between them).
   local preview_window='down,75%,border-top,wrap'
   # With the search off, J/K scroll each step's preview down and up 2 lines:
   # FZF_DEFAULT_OPTS switches them with the search, as it does j/k, so that
   # with the search on they type into the query.
   local -a preview_scroll=(--bind 'J:preview-down+preview-down,K:preview-up+preview-up')
   local -a preview=(
-    --preview "git show --color=always --format= {3} | $_GIT_PAGER | sed '1{/^\$/d}'"
+    --preview "git show --color=always --format= {3} | $_GIT_PAGER | sed '1{/^\$/d;}'"
     --preview-window="$preview_window"
     "${preview_scroll[@]}"
   )
@@ -728,7 +730,7 @@ __git_log() {
     # invocation cwd) and reads it as a path, not a glob. --format= leaves out
     # the header of the commit, picked in the step before, and sed the blank
     # line delta puts before the diff.
-    --preview "echo {2..}; git show --color=always --format= $commit -- ':(top,literal)'{2..} | $_GIT_PAGER | sed '1{/^\$/d}'"
+    --preview "echo {2..}; git show --color=always --format= $commit -- ':(top,literal)'{2..} | $_GIT_PAGER | sed '1{/^\$/d;}'"
     --preview-window="$preview_window,~1"
     "${preview_scroll[@]}"
   )
@@ -769,66 +771,28 @@ __git_log() {
     --info-command='printf "%s/%s (%s)" "$FZF_MATCH_COUNT" "$TREE_FILES" "$FZF_SELECT_COUNT"'
   )
 
-  local files
+  local files picked start
 
-  # Several commits picked: their files in one tree, each commit's under a
-  # row of its own, ● (in fzf's pointer colour) with its hash and subject, in
-  # the commit list's order (git log --no-walk sorts them so). Each row
-  # carries its commit as a second field, before the path: the preview shows
-  # a file's change in it, and a commit's row all of it (an empty path). fzf
-  # numbers the rows from 0 across the commits and prints the numbers of the
-  # rows picked, one a line; tree-quote gets the first picked of the first
-  # commit with one, numbered from that commit's own first row, past the
-  # commit's row and the rows of the commits before it. Neovim's own gl opens
-  # on all of the commits (GL_COMMITS), on that file (GL_PATH) in its commit
-  # (GL_COMMIT).
+  # Several commits picked: their files in one list, the newest commit first,
+  # each commit's tree under a row of its own, ● with its hash and subject.
+  # git-hunk-pick makes these rows (log-tree, logtree.go) and maps the picked
+  # ones back (log-tree-quote). Each row carries its commit as a second field,
+  # before the path: the preview shows a file's change in it, and a commit's
+  # row all of it (an empty path). Neovim's own gl opens on all of the commits
+  # (GL_COMMITS), on the first file picked of the first commit with one
+  # (GL_PATH), in that commit (GL_COMMIT).
   if [ "${#commits[@]}" -gt 1 ]; then
-    local -a groups=()
-    local g h s n off picked start hashes=''
-    files=0
-    while IFS=$'\x1f' read -r h s; do
-      # A control character in the subject becomes a space, as in log-rows'
-      # rows: a 0x1f would end the row's first field there, and the preview
-      # would hand git show the rest of the subject for its commit, which can
-      # be an option (--output=FILE overwrites FILE).
-      s=${s//[[:cntrl:]]/ }
-      n=$(($(git-hunk-pick tree commit "$h" </dev/null | tr -cd '\000' | wc -c)))
-      files=$((files + $(git-hunk-pick paths commit "$h" </dev/null | tr -cd '\000' | wc -c)))
-      groups+=("$h $n $s")
-      hashes="${hashes:+$hashes }$h"
-    done < <(git log --no-walk --format='%h%x1f%s' "${commits[@]}")
-    picked=$(
-      for g in "${groups[@]}"; do
-        h=${g%% *}
-        s=${g#* }
-        s=${s#* }
-        printf '\033[1;38;2;114;114;237m●\033[0m %s %s\037%s\037\0' "$h" "$s" "$h"
-        git-hunk-pick tree commit "$h" </dev/null |
-          awk -v h="$h" 'BEGIN { RS = ORS = "\0" } { i = index($0, "\037"); print substr($0, 1, i) h "\037" substr($0, i + 1) }'
-      done |
-        TREE_FILES=$files fzf --read0 "${_GIT_FZF_DEFAULT[@]}" "${inline[@]}" "${tree_view[@]}" \
-          --preview "echo {3..}; git show --color=always --format= {2} -- ':(top,literal)'{3..} | $_GIT_PAGER | sed '1{/^\$/d}'" \
-          --preview-window="$preview_window,~1" "${preview_scroll[@]}"
-    )
-    off=0
-    for g in "${groups[@]}"; do
-      h=${g%% *}
-      n=${g#* }
-      n=${n%% *}
-      start=$(printf '%s\n' "$picked" |
-        awk -v off="$off" -v n="$n" 'BEGIN { ORS = "\0" } $1 > off && $1 <= off + n { print $1 - off - 1; exit }' |
-        git-hunk-pick tree-quote commit "$h")
-      if [ -n "$start" ]; then
-        printf '%s\n' "GL_OPEN=log GL_COMMIT=$h GL_COMMITS='$hashes' GL_PATH=$start $EDITOR"
-        return
-      fi
-      off=$((off + n + 1))
-    done
+    files=$(git-hunk-pick log-tree --count "${commits[@]}" </dev/null) || return 1
+    start=$(git-hunk-pick log-tree "${commits[@]}" </dev/null |
+      TREE_FILES=$files fzf --read0 --print0 "${_GIT_FZF_DEFAULT[@]}" "${inline[@]}" "${tree_view[@]}" \
+        --preview "echo {3..}; git show --color=always --format= {2} -- ':(top,literal)'{3..} | $_GIT_PAGER | sed '1{/^\$/d;}'" \
+        --preview-window="$preview_window,~1" "${preview_scroll[@]}" |
+      git-hunk-pick log-tree-quote "${commits[@]}")
+    [ "$start" != "" ] && printf '%s\n' "GL_OPEN=log $start $EDITOR"
     return
   fi
 
   files=$(($(git-hunk-pick paths commit "$commit" </dev/null | tr -cd '\000' | wc -c)))
-  local picked start
   picked=$(git-hunk-pick tree commit "$commit" </dev/null |
     TREE_FILES=$files fzf --read0 "${_GIT_FZF_DEFAULT[@]}" "${inline[@]}" "${tree_view[@]}" "${file_preview[@]}")
   # The file picked (of several, the first) opens in Neovim's own gl (its
