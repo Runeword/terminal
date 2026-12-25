@@ -2,6 +2,7 @@
   pkgs,
   configPath,
   permeance,
+  tmuxBoost,
 }:
 let
   files = import ../lib/files.nix {
@@ -31,6 +32,7 @@ in
       files
       permeance
       zsh
+      tmuxBoost
       ;
   };
   bat = import ./bat.nix {
