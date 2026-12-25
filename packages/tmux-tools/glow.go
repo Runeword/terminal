@@ -5,6 +5,7 @@ import (
 	"math"
 	"math/rand/v2"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -115,8 +116,9 @@ func glowKick(now int, s glowSettings, r *rand.Rand) sweep {
 	return sweep{start: now, lead: (10 + rate - 1) / rate, steps: glowSweep(s.width, rate), rate: rate, way: glowWay(s.way, r)}
 }
 
-// pulse is one pulse of a plan: from step start, of the clock or past it,
-// the part lights up whole and fades back, over steps steps.
+// pulse is one glow of a plan: from step start, of the clock or past it,
+// light comes out of the middle of the part and fades back, over steps
+// steps (glowLight).
 type pulse struct{ start, steps int }
 
 // glowPulses are a session's pulses from the step from on, up to round the
@@ -133,10 +135,9 @@ func glowPulses(from, now int, s glowSettings, r *rand.Rand) []pulse {
 }
 
 // glowPlan is an entry for each step of the clock, by step, round from the
-// step now: the sweep's (glowEntry), then each pulse's, the part's light in
-// tenths of the way to the sweep's ("7", glowLevel), and "0", the line still,
-// at every other step.
-func glowPlan(now int, sw sweep, pulses []pulse) []string {
+// step now: the sweep's (glowEntry), then each pulse's on a part width cells
+// wide (glowLight), and "0", the line still, at every other step.
+func glowPlan(now int, sw sweep, pulses []pulse, width int) []string {
 	entries := make([]string, glowSteps)
 	for i := range entries {
 		entries[i] = "0"
@@ -146,17 +147,63 @@ func glowPlan(now int, sw sweep, pulses []pulse) []string {
 	}
 	for _, p := range pulses {
 		for q := 0; q < p.steps && p.start+q < now+glowSteps; q++ {
-			entries[(p.start+q)%glowSteps] = strconv.Itoa(glowLevel(q, p.steps))
+			entries[(p.start+q)%glowSteps] = glowLight(q, p.steps, width)
 		}
 	}
 	return entries
 }
 
-// glowLevel is the part's light at step q of a pulse steps steps long, in
-// tenths of the way to the light of a sweep's band: from none up to all of
-// it and back, eased on a cosine.
-func glowLevel(q, steps int) int {
-	return int(math.Round(5 * (1 - math.Cos(2*math.Pi*float64(q)/float64(steps)))))
+// glowShades are the letters an entry writes a cell's light in, from a tenth
+// of the light of a sweep's band (h) to all of it (q): no color tmux paints
+// in their place has one (tools/status.conf, @glow_paint).
+const glowShades = "hijklmnopq"
+
+// glowLight is the entry for step q of a pulse steps steps long on a part
+// width cells wide: light diffusing from the middle of the part, brightest
+// there and less each cell out (a Gaussian), the middle cells as bright as
+// a sweep's band at the most. It comes up and goes back down on a cosine,
+// spreading the while, from a cell or so either side of the middle to two
+// fifths of the part. The entry is "g", the left half's cells from its
+// first lit one in to the middle, ".", and the right half's from the middle
+// out to its last lit one (glowRing), so that tmux draws the light about the
+// middle of the part however wide it is by then; "0" while no cell is lit.
+func glowLight(q, steps, width int) string {
+	light := (1 - math.Cos(2*math.Pi*float64(q)/float64(steps))) / 2
+	spread := 1 + (max(1.5, 0.4*float64(width))-1)*float64(q)/float64(max(1, steps-1))
+	// A cell's distance from the middle: half a cell for the two in the
+	// middle of an even part, none for the middle one of an odd part, which
+	// is the right half's first; the light is as bright as it is at the
+	// middle cells.
+	first, firstLeft := 0.5, 0.5
+	if width%2 != 0 {
+		first, firstLeft = 0, 1
+	}
+	light *= math.Exp(first * first / (2 * spread * spread))
+	left := []byte(glowRing(width/2, firstLeft, light, spread))
+	slices.Reverse(left)
+	right := glowRing(width-width/2, first, light, spread)
+	if len(left) == 0 && right == "" {
+		return "0"
+	}
+	return "g" + string(left) + "." + right
+}
+
+// glowRing is the light of the cells of a half of a part, cells of them, from
+// the middle out (glowShades), up to the last one lit: the first is first
+// cells from the middle, each next one a cell further, and the one at
+// distance d is lit light × e^(-d²/2spread²) of the band's light, to the
+// nearest tenth.
+func glowRing(cells int, first, light, spread float64) string {
+	var b strings.Builder
+	for j := range cells {
+		d := first + float64(j)
+		level := int(math.Round(10 * light * math.Exp(-d*d/(2*spread*spread))))
+		if level < 1 {
+			break
+		}
+		b.WriteByte(glowShades[level-1])
+	}
+	return b.String()
 }
 
 // glowWay is a sweep's way as an entry writes it: the setting's, or any of
@@ -240,9 +287,9 @@ func planGlow(t runner, session string, kick bool, r *rand.Rand, sleep func(time
 			from += r.IntN(s.restMax + 1)
 		}
 		pulses := glowPulses(from, now, s, r)
-		fmt.Fprintf(&plans, "set-option -t '%s' @glow_plan '#{A:%s}'\nset-option -t '%s' @glow_token %s\n", id, strings.Join(glowPlan(now, sw, pulses), ","), id, token)
+		fmt.Fprintf(&plans, "set-option -t '%s' @glow_plan '#{A:%s}'\nset-option -t '%s' @glow_token %s\n", id, strings.Join(glowPlan(now, sw, pulses, s.width), ","), id, token)
 		if kick {
-			fmt.Fprintf(&settled, "if-shell -F -t '%s' '#{==:#{@glow_token},%s}' { set-option -t '%s' @glow_plan '#{A:%s}' }\n", id, token, id, strings.Join(glowPlan(now, sweep{}, pulses), ","))
+			fmt.Fprintf(&settled, "if-shell -F -t '%s' '#{==:#{@glow_token},%s}' { set-option -t '%s' @glow_plan '#{A:%s}' }\n", id, token, id, strings.Join(glowPlan(now, sweep{}, pulses, s.width), ","))
 			wait = max(wait, min(sw.steps-sw.lead, glowSteps))
 		}
 	}
