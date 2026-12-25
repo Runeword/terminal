@@ -18,8 +18,9 @@
 //	                              copy-mode cursor, in the browser
 //	                              (tools/copy.conf)
 //	tmux-tools glow <step> ...    the plans of the glow under the current
-//	                              window, which tmux draws, and a sweep at
-//	                              once on a switch (tools/status.conf)
+//	                              window, which tmux draws: a sweep at once
+//	                              on a switch, and pulses now and then
+//	                              (tools/status.conf)
 //
 // tmux-tools <tool> <step> is its only name. Called as tmux-stack, the name
 // it had while it did only the stacks' steps, it is tmux-tools stack: this
