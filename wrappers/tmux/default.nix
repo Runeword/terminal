@@ -153,8 +153,9 @@ let
   # to white in OKLab (glow), its lightness and its chroma alike, about as
   # much lighter as the shimmer of Claude's spinner is than its orange: the
   # light of a pulse, each tenth, and of a sweep's band, all of it in the
-  # middle and half either side. The smoke test checks tmux.conf's against
-  # it.
+  # middle and half either side; and @color_dim1 to 10, a pulse's shadow, the
+  # color a tenth to all of the way to its muted one, in OKLab. The smoke test
+  # checks tmux.conf's against it.
   paletteColors = pkgs.writeText "tmux-palette.awk" ''
     function hex(s,    v, i) {
       v = 0
@@ -206,8 +207,16 @@ let
       oklab(hex(substr(c, 2, 2)), hex(substr(c, 4, 2)), hex(substr(c, 6, 2)))
       return rgb(L + (1 - L) * t, A * (1 - t), B * (1 - t))
     }
-    # The color c made by f: "muted", or "lifted" by t.
-    function made(f, c, t) { return f == "muted" ? muted(c) : lifted(c, t) }
+    # c taken the fraction t of the way to its muted color (muted, above) in
+    # OKLab: its L, a and b that much nearer the muted color's.
+    function shaded(c, t,    l0, a0, b0) {
+      oklab(hex(substr(c, 2, 2)), hex(substr(c, 4, 2)), hex(substr(c, 6, 2)))
+      l0 = L; a0 = A; b0 = B
+      oklab(hex(substr(c, 2, 2)) * dim, hex(substr(c, 4, 2)) * dim, hex(substr(c, 6, 2)) * dim)
+      return rgb(l0 + (L - l0) * t, a0 + (A * chroma - a0) * t, b0 + (B * chroma - b0) * t)
+    }
+    # The color c made by f: "muted", or "lifted" or "shaded" by t.
+    function made(f, c, t) { return f == "muted" ? muted(c) : f == "shaded" ? shaded(c, t) : lifted(c, t) }
     # The format that picks a session's color made by f (made, above) by its
     # @color: the last color's, the grey's, for a session with none of the
     # others.
@@ -234,6 +243,7 @@ let
       printf "set -g @color_muted '%s'\n", picker("muted")
       printf "set -g @color_glow0 '#{?@color,#{@color},%s}'\n", c[NR]
       for (k = 1; k <= levels; k++) printf "set -g @color_glow%d '%s'\n", k, picker("lifted", glow * k / levels)
+      for (k = 1; k <= levels; k++) printf "set -g @color_dim%d '%s'\n", k, picker("shaded", k / levels)
     }
   '';
   # A test too big for a Nix string, beside the smoke one: tests/<name>.sh, a
@@ -382,7 +392,7 @@ let
       };
     };
     passthru.tests.glow = topic "glow" {
-      description = "The glow under the current window, which tmux-tools plans and tmux draws: each frame of a session's plan draws the current window's part of the line under the window list still, or lit about its middle in tenths of the light, a pulse's, a half too long cut to the part about the middle, or lighter ─ between two half-lit ones along it, a sweep's, rightwards, leftwards, mirrored, outwards, a light from the part's middle to each end, or inwards, a light from each end to the middle, over the ─ alone, under the first, a middle and the last window, a part of odd width included, in the bar's grey for a session with no color, the line still for a still frame or anything that is no frame; a change to a pulse's or a rest's setting plans every session but stacks anew, pulses alone, as long as the setting says, and a change to the switch's sweep or to another option leaves the plans be; an attached client draws the pulses, light out of the part's middle, the same either side and no lighter further out, brightening and spreading, then gone, the line still between two, the other windows' parts left as they are, and a switch to a window, through the hook and tmux-tools, stills the line and sweeps under it at once, its light on the part from the first frame, the plan keeping no sweep once it is over; and the bar, drawn every 100 ms, measures the widths its label and pad are laid out from once a place it draws them, and the glow reads its frame once a frame and the part's width for a sweep's or a pulse's frame alone";
+      description = "The glow under the current window, which tmux-tools plans and tmux draws: each frame of a session's plan draws the current window's part of the line under the window list still, or lit about its middle in tenths of the light, its ends in shadow, a pulse's, a half too long cut to the part about the middle, or lighter ─ between two half-lit ones along it, a sweep's, rightwards, leftwards, mirrored, outwards, a light from the part's middle to each end, or inwards, a light from each end to the middle, over the ─ alone, under the first, a middle and the last window, a part of odd width included, in the bar's grey for a session with no color, the line still for a still frame or anything that is no frame; a change to a pulse's or a rest's setting plans every session but stacks anew, pulses alone, as long as the setting says, and a change to the switch's sweep or to another option leaves the plans be; an attached client draws the pulses, light out of the part's middle, the same either side and no lighter further out, brightening with its ends in shadow, then gone, the line still between two, the other windows' parts left as they are, and a switch to a window, through the hook and tmux-tools, stills the line and sweeps under it at once, its light on the part from the first frame, the plan keeping no sweep once it is over, and the current window's new label or name plans the glow anew, another window's does not; and the bar, drawn every 100 ms, measures the widths its label and pad are laid out from once a place it draws them, and the glow reads its frame once a frame and the part's width for a sweep's or a pulse's frame alone";
       replacements = {
         tmux = tested;
         plainTmux = pkgs.tmux;
@@ -406,7 +416,7 @@ let
     };
     passthru.tests.smoke = permeance.tests.mkSmoke {
       name = "tmux";
-      description = "Verify tmux config loads without errors, uses the zsh wrapper, enables resurrect pane-content capture, turns passthrough off, copies through tmux-tools copy dedent, one paste buffer per copy without the indentation its lines share on screen, opens the link under the copy-mode cursor on Ctrl+Enter, searches the text of every pane, scrollback and folded panes included, on Alt+/ and goes to the line picked, in copy mode, centred and marked, takes none of zsh's default keys but those it means to, reorders windows by dragging their status-bar name, renders sessions sorted-by-number so they can be dragged to reorder too, picks the nearer name when a click on the bar falls between two, keeps M-t's window after the current one in a full session by pushing the session's last window into a new session next to it, moves a window to another session without leaving a gap in the window numbers of the one it left, moves the current pane to window <n> on Ctrl+Alt+<n> as Alacritty sends it, beside that window's active pane, the client following it, a stack's open pane leaving its stack, and with no window <n> to a new window after the last, closes the session numbers up to 1..N even from a session 0, gives each session a color of its own, which a thin line under the window list is drawn in, muted, greyer as well as darker, but under the current window and the spaces at its ends, where a glow runs along it on a switch and glows out of its middle now and then, in lighter colors made from the session's, shows the current session's AI label three spaces after the session numbers, the window list staying centred as if alone, goes to the next and previous session by number and lands a client whose session closes on the one before it by number, shows each window's AI name of one to three words in place of its program, the names and the session's label made on session and window switches, the label also set with M-N, marks the windows and sessions whose Claude is working, each mark breathing in its session's color, the current window's and your session's too, puts a pane's title back when a Kitty graphics query takes its place, keeping titles where setting them redraws no client and dropping those of the panes that are gone as a new one comes, draws popups on the terminal's background, tells tmux that Alacritty and kitty take synchronized updates, and brings the programs its config starts on its own PATH, from a PATH that has none of them";
+      description = "Verify tmux config loads without errors, uses the zsh wrapper, enables resurrect pane-content capture, turns passthrough off, copies through tmux-tools copy dedent, one paste buffer per copy without the indentation its lines share on screen, opens the link under the copy-mode cursor on Ctrl+Enter, searches the text of every pane, scrollback and folded panes included, on Alt+/ and goes to the line picked, in copy mode, centred and marked, takes none of zsh's default keys but those it means to, reorders windows by dragging their status-bar name, renders sessions sorted-by-number so they can be dragged to reorder too, picks the nearer name when a click on the bar falls between two, keeps M-t's window after the current one in a full session by pushing the session's last window into a new session next to it, moves a window to another session without leaving a gap in the window numbers of the one it left, moves the current pane to window <n> on Ctrl+Alt+<n> as Alacritty sends it, beside that window's active pane, the client following it, a stack's open pane leaving its stack, and with no window <n> to a new window after the last, closes the session numbers up to 1..N even from a session 0, gives each session a color of its own, which a thin line under the window list is drawn in, muted, greyer as well as darker, but under the current window and the spaces at its ends, where a glow runs along it on a switch and glows out of its middle now and then, its ends in shadow, in lighter and darker colors made from the session's, shows the current session's AI label three spaces after the session numbers, the window list staying centred as if alone, goes to the next and previous session by number and lands a client whose session closes on the one before it by number, shows each window's AI name of one to three words in place of its program, the names and the session's label made on session and window switches, the label also set with M-N, marks the windows and sessions whose Claude is working, each mark breathing in its session's color, the current window's and your session's too, puts a pane's title back when a Kitty graphics query takes its place, keeping titles where setting them redraws no client and dropping those of the panes that are gone as a new one comes, draws popups on the terminal's background, tells tmux that Alacritty and kitty take synchronized updates, and brings the programs its config starts on its own PATH, from a PATH that has none of them";
       script = ''
         # Each $(…) below runs its tmux server in a socket directory of its
         # own (fresh): kill-server returns before the server has exited, and a
@@ -1022,10 +1032,11 @@ let
           tmux set -t =9: @label 'Reading CI logs of the nightly builds' \; rename-window -t =9: c
           held
           # The bar's two lines, as the client draws them: the colors the
-          # second is drawn in at full color, the lighter ones of the glow
-          # (glow, which sweeps along the current window's part on a switch,
-          # and glows from its middle now and then) counted as the color they
-          # light; then under when its line runs
+          # second is drawn in at full color, the lighter and darker ones of
+          # the glow (glow, which sweeps along the current window's part on a
+          # switch, and glows from its middle now and then, its ends in
+          # shadow) counted as the color they shade; then under when its line
+          # runs
           # under the window list, the spaces between two windows included, and
           # nowhere else (the session numbers start the first line); then
           # thin when it is all ─; then lit and the number of the window over
@@ -1044,7 +1055,7 @@ let
           # and name. Else the columns of each, with a - in each column, or
           # the line itself.
           line() {
-            ${pkgs.tmux}/bin/tmux -L outer -u capture-pane -e -p -S 0 -E 1 | awk -v p="$palette" -v muted="$(tmux list-clients -F '#{E:@color_muted}')" -v glow="$(tmux list-clients -F '#{E:@color_glow0} #{E:@color_glow1} #{E:@color_glow2} #{E:@color_glow3} #{E:@color_glow4} #{E:@color_glow5} #{E:@color_glow6} #{E:@color_glow7} #{E:@color_glow8} #{E:@color_glow9} #{E:@color_glow10}')" -v w=100 '
+            ${pkgs.tmux}/bin/tmux -L outer -u capture-pane -e -p -S 0 -E 1 | awk -v p="$palette" -v muted="$(tmux list-clients -F '#{E:@color_muted}')" -v glow="$(tmux list-clients -F '#{E:@color_glow0} #{E:@color_glow1} #{E:@color_glow2} #{E:@color_glow3} #{E:@color_glow4} #{E:@color_glow5} #{E:@color_glow6} #{E:@color_glow7} #{E:@color_glow8} #{E:@color_glow9} #{E:@color_glow10} #{E:@color_dim1} #{E:@color_dim2} #{E:@color_dim3} #{E:@color_dim4} #{E:@color_dim5} #{E:@color_dim6} #{E:@color_dim7} #{E:@color_dim8} #{E:@color_dim9}')" -v w=100 '
               BEGIN {
                 n = split(p, c, " ")
                 for (i = 1; i <= n; i++) at[c[i]] = i
