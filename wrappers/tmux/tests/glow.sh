@@ -10,22 +10,22 @@
 # that comes out of the part's middle, brighter there than further out, its
 # ends going into shadow the while, and fades back as it spreads, a pulse,
 # the line still between two.
-# tmux-tools plans them (packages/tmux-tools/glow.go, whose tests check the
+# tmux-boost plans them (Runeword/tmux-boost's glow.go, whose tests check the
 # plans: a kick's sweep at once, its way and speed, the pulses' lengths and
 # rests, the plan set again without the sweep), a frame for each 100 ms step
 # in each session's @glow_plan, and tmux draws them. First the frames as tmux
 # draws them, a session's plan pinned to one frame, as display -p expands the
-# line; then the plans tmux-tools writes as a setting changes; then the
+# line; then the plans tmux-boost writes as a setting changes; then the
 # pulses as an attached client draws them, and a switch's sweep. The smoke
 # test (../default.nix) checks the glow's colors against @colors, and the
 # line's colors and place under the list.
 
 PATH=@tmux@/bin:$PATH
 
-# tools: the PATH with tmux-tools on it, as the wrapper's launcher puts it on
+# tools: the PATH with tmux-boost on it, as the wrapper's launcher puts it on
 # the server's PATH, for the glow's hooks and its plans. A server started
 # without it writes no plan: the frame a test pins stays.
-tools=@tmuxTools@/bin:$PATH
+tools=@tmuxBoost@/bin:$PATH
 
 # Each test's tmux runs on a socket directory of its own: kill-server returns
 # before the server has exited.
@@ -189,7 +189,7 @@ expected
 $expected"
 fi
 
-# The plans tmux-tools writes: a change to a pulse's or a rest's setting
+# The plans tmux-boost writes: a change to a pulse's or a rest's setting
 # plans every session but stacks anew (the hook on after-set-option), each a
 # frame for each of the clock's 6000 steps, pulses alone, as long as the
 # setting says; and a change to the way of a switch's sweep, or to another
@@ -309,18 +309,18 @@ $pulses"
 fi
 
 # A switch, as a client makes one: the hook stills the session's line, and
-# has tmux-tools plan the session anew, a sweep starting at once, and it
+# has tmux-boost plan the session anew, a sweep starting at once, and it
 # comes under window 2's part with its light on the part from its first
 # frame. Rightwards at 20 cells a second, then still for 10 minutes, so that
 # no pulse comes in the way; window 1, current before, lit up whole until
 # the switch. Sampled every 30 ms from the switch for 1.5 s: the part's
 # cells, one change a line, show the line still, then the band within 0.5 s,
 # its light on the part (the band's second frame, or its third where
-# tmux-tools took a step to write the plan), then go forward to the line
-# still. Then the plan has no sweep left: tmux-tools set it again without
+# tmux-boost took a step to write the plan), then go forward to the line
+# still. Then the plan has no sweep left: tmux-boost set it again without
 # it, so that it doesn't come round. Then a label for another window leaves
 # the plan be, and a label for the current window, or a new name, has
-# tmux-tools plan it anew (another token), for the width its part has then.
+# tmux-boost plan it anew (another token), for the width its part has then.
 # Prints swept, settled and how each change left the plan, or what was seen.
 switched=$(
   PATH=$tools
