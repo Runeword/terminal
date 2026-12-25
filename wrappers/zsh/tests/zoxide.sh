@@ -3,7 +3,7 @@
 # in ../default.nix before the check runs this file.
 # SC2016 is off: the single-quoted code is for the zsh under test to expand.
 #
-# zr (zoxide.sh).
+# zr (zoxide.sh), and the jump list's preview (zoxide_preview.sh).
 
 # leader-aliases separates a row's fields with a no-break space.
 sep=$(printf '\302\240')
@@ -31,3 +31,15 @@ if @leaderAliases@/bin/leader-aliases @zsh@/.config/leader-aliases/leader.conf |
 else
   fail "zr does not list the directories after their scores, or not in score order while a query filters them, or does not remove the ones picked in fzf, or removes others"
 fi
+
+# The jump list's preview lists a folder without the escape sequences its
+# names hold (one that sets the terminal's title here), so none reaches fzf.
+# The stand-in column leaves its columns as they are.
+mkdir -p "$HOME/zp" "$HOME/stub" && : >"$HOME/zp/plain" && : >"$HOME/zp/$(printf 'x\033]0;title\007y')"
+printf '#!/bin/sh\ncat\n' >"$HOME/stub/column" && chmod +x "$HOME/stub/column"
+zp=$(PATH=$HOME/stub:$PATH sh @zsh@/.config/shell/scripts/zoxide_preview.sh "$HOME/zp")
+case $zp in
+  *"$(printf '\033]')"*) fail "the jump list's preview passes an escape sequence in a file's name to fzf" ;;
+  *plain*'x?]0;title?y'*) ok "the jump list's preview lists a folder with ? for the control characters in its names" ;;
+  *) fail "the jump list's preview does not list a folder's files: $zp" ;;
+esac
