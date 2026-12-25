@@ -86,9 +86,10 @@ cells() {
 # pinned to one frame: "0", the line still, and anything that is no frame
 # too; a pulse's light, its halves' cells in tenths of the light (h to q)
 # either side of the middle, the rest of the part at full color, a half
-# longer than the part's cut to it about the middle, a half with none lit
-# left at full color; then a sweep's way, the cell its front edge is on and
-# the light's width. Under window 2, between the other two, its part six
+# longer than the part's cut to it about the middle, and halves planned for
+# a part of odd width drawn the same either side of the middle on an even
+# one, and the other way round; then a sweep's way, the cell its front edge
+# is on and the light's width. Under window 2, between the other two, its part six
 # cells: the band coming in rightwards, crossing, leaving and gone, the light
 # two cells wide, one, or two with one cell lit half; leftwards, the line
 # mirrored; outwards, from the middle to both ends, and inwards, from both
@@ -104,13 +105,13 @@ drawn=$(
     tmux set -t =1: @glow_plan "$2" \; select-window -t "=1:$1"
     printf '%s %s [%s]\n' "$1" "$2" "$(tmux -u display -p -t =1: '#{E:status-format[1]}' | cells)"
   }
-  for f in 0 - 7 gjlq.qlj gq.q g.h gh. ghijklmnopq.qponmlkjih; do draw 2 "$f"; done
+  for f in 0 - 7 gjlq.qlj gq.q ghijklmnopq.qponmlkjih gjl.qlj g.h; do draw 2 "$f"; done
   for f in r0.1 r2.2 r4.2 r6.2 r8.2 r10.2 r1.1 r3.2; do draw 2 "$f"; done
   for f in l0.1 l2.2 l6.2 o0.1 o2.2 o4.2 o6.2 i0.1 i2.2 i4.2 i6.2; do draw 2 "$f"; done
   for f in gpq.qp r0.1 r2.2 l2.2 o2.2 i2.2; do draw 1 "$f"; done
   for f in gpq.qp r2.2 l2.2 o4.2 i4.2; do draw 3 "$f"; done
   tmux rename-window -t =1:2 bbb
-  for f in gnp.qpn r6.2 r8.2 l8.2 o2.2 o4.2 o6.2 i2.2 i4.2 i6.2; do draw 2 "$f"; done
+  for f in gnp.qpn gjlq.qlj r6.2 r8.2 l8.2 o2.2 o4.2 o6.2 i2.2 i4.2 i6.2; do draw 2 "$f"; done
   tmux rename-window -t =1:2 bb \; set -u -t =1: @color
   draw 2 gjlq.qlj
   draw 2 r2.2
@@ -123,9 +124,9 @@ expected=$(
 2 7 [ mmmm------mmmm ]
 2 gjlq.qlj [ mmmm3+##+3mmmm ]
 2 gq.q [ mmmm--##--mmmm ]
-2 g.h [ mmmm---1--mmmm ]
-2 gh. [ mmmm--1---mmmm ]
 2 ghijklmnopq.qponmlkjih [ mmmm89##98mmmm ]
+2 gjl.qlj [ mmmm3+##+3mmmm ]
+2 g.h [ mmmm--11--mmmm ]
 2 r0.1 [ mmmm+-----mmmm ]
 2 r2.2 [ mmmm##+---mmmm ]
 2 r4.2 [ mmmm-+##+-mmmm ]
@@ -157,6 +158,7 @@ expected=$(
 3 o4.2 [ mmmmmmmmmm+--+ ]
 3 i4.2 [ mmmmmmmmmm-++- ]
 2 gnp.qpn [ mmmm-79#97-mmmm ]
+2 gjlq.qlj [ mmmm-3+#+3-mmmm ]
 2 r6.2 [ mmmm---+##+mmmm ]
 2 r8.2 [ mmmm-----+#mmmm ]
 2 l8.2 [ mmmm#+-----mmmm ]
@@ -368,14 +370,14 @@ fi
 # alone, once (@glow_pick, once in each of the two branches that hand them
 # on), and the templates the numbers go on to neither: @glow names
 # @glow_plan once and @glow_width not, @glow_pick @glow_width twice and
-# @glow_plan not, and @glow_s and @glow_g neither.
+# @glow_plan not, and @glow_s, @glow_mid and @glow_g neither.
 read=$(
   fresh
-  tmux start-server \; show -gv @glow \; show -gv @glow_pick \; show -gv @glow_s \; show -gv @glow_g \; kill-server 2>/dev/null
+  tmux start-server \; show -gv @glow \; show -gv @glow_pick \; show -gv @glow_s \; show -gv @glow_mid \; show -gv @glow_g \; kill-server 2>/dev/null
 ) || true
 read=$(printf '%s\n' "$read" | awk '{ print gsub(/@glow_width/, "&") gsub(/@glow_plan/, "&") }' | paste -sd' ' -)
-if [ "$read" = "01 20 00 00" ]; then
+if [ "$read" = "01 20 00 00 00" ]; then
   ok "the glow, drawn every 100 ms, reads its frame once a frame, and the part's width once for a sweep's or a pulse's frame alone"
 else
-  fail "how often @glow, then @glow_pick, @glow_s and @glow_g name @glow_width and @glow_plan are '$read', expected '01 20 00 00'"
+  fail "how often @glow, then @glow_pick, @glow_s, @glow_mid and @glow_g name @glow_width and @glow_plan are '$read', expected '01 20 00 00 00'"
 fi
