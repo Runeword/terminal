@@ -31,7 +31,7 @@
   outputs =
     inputs@{ self, ... }:
     let
-      mkPermeance = pkgs: inputs.permeance.lib pkgs;
+      mkPermeance = pkgs: (inputs.permeance.lib pkgs).withDefaults { namespace = "TERMINAL"; };
 
       mkTmuxBoost =
         pkgs:
@@ -126,7 +126,7 @@
           apps.default = {
             type = "app";
             program = "${terminal}/bin/alacritty";
-            meta.description = "Alacritty terminal (set $PERMEANCE_ROOT to a sources tree for live config)";
+            meta.description = "Alacritty terminal (set $TERMINAL_ROOT to a sources tree for live config)";
           };
 
           devShells.default = devShell;
