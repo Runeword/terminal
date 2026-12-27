@@ -49,7 +49,7 @@ let
           description = "Verify the alacritty launcher execs the real binary headlessly";
           script = ''
             # A GUI terminal can't open a window in the sandbox, but --version runs
-            # headless and proves the launcher resolves PERMEANCE_ROOT and execs the
+            # headless and proves the launcher resolves TERMINAL_ROOT and execs the
             # real alacritty with its injected flags.
             if v=$(env -u DISPLAY -u WAYLAND_DISPLAY ${self}/bin/alacritty --version 2>&1); then
               case "$v" in
