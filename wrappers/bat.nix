@@ -57,7 +57,7 @@ let
         # own out, so this stays a fixed, version-matched store artifact in both
         # bundled and dev modes — theme edits take effect on rebuild, like any
         # compiled asset, while the config file itself still follows
-        # $PERMEANCE_ROOT).
+        # $TERMINAL_ROOT).
         BAT_CACHE_PATH = "${permeance.out}/.cache/bat";
       };
     };
