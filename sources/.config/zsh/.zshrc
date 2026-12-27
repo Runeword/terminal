@@ -2,7 +2,7 @@
 # Exit if not interactive shell
 [[ -o interactive ]] || { echo "Not an interactive shell"; return; }
 
-# Config paths below resolve via $PERMEANCE_TREE — permeance's exported
+# Config paths below resolve via $TERMINAL_TREE — permeance's exported
 # resolved-root alias: the live tree when a root override is set, else this
 # wrapper's own bundled $out. ($NIX_OUT_* stays for store-baked assets.)
 
@@ -117,9 +117,9 @@ bindkey -e
 
 # The leader-aliases plugin (plugins/leader-aliases) reads its table from here,
 # at each press.
-LEADER_ALIASES_FILE=$PERMEANCE_TREE/.config/leader-aliases/leader.conf
+LEADER_ALIASES_FILE=$TERMINAL_TREE/.config/leader-aliases/leader.conf
 
-for f in "$PERMEANCE_TREE"/.config/zsh/plugins/*/*.plugin.zsh(N); do
+for f in "$TERMINAL_TREE"/.config/zsh/plugins/*/*.plugin.zsh(N); do
   source "$f"
 done
 
@@ -186,13 +186,13 @@ _profile "hooks+newline: %.0fms\n" $(( (__TH2 - __TH1) * 1000 ))
 
 # ------------------------------------ ENV variables
 typeset -F __TE1="$SECONDS"
-if [ -f "$PERMEANCE_TREE/.config/shell/xdg.sh" ]; then
-  source "$PERMEANCE_TREE/.config/shell/xdg.sh"
+if [ -f "$TERMINAL_TREE/.config/shell/xdg.sh" ]; then
+  source "$TERMINAL_TREE/.config/shell/xdg.sh"
   # Background the directory creation with disown to prevent job notifications
   { __create_xdg_dirs } >/dev/null 2>&1 &!
 fi
 typeset -F __TE2="$SECONDS"
-[ -f "$PERMEANCE_TREE/.config/shell/variables.sh" ] && source "$PERMEANCE_TREE/.config/shell/variables.sh"
+[ -f "$TERMINAL_TREE/.config/shell/variables.sh" ] && source "$TERMINAL_TREE/.config/shell/variables.sh"
 typeset -F __TE3="$SECONDS"
 
 # zsh's caches (the completion dump, dircolors' output, the tools' init
@@ -236,7 +236,7 @@ export HISTORY_IGNORE="(! *)"
 typeset -F __T12="$SECONDS"
 _profile "history: %.0fms\n" $(( (__T12 - __T11) * 1000 ))
 
-# source "$PERMEANCE_TREE/.config/shell/scripts/ssh-agent.sh"
+# source "$TERMINAL_TREE/.config/shell/scripts/ssh-agent.sh"
 # source "$NIX_OUT_SHELL"/zsh-autosuggestions/share/zsh-autosuggestions/zsh-autosuggestions.zsh
 typeset -F __TA1="$SECONDS"
 source "$NIX_OUT_SHELL"/share/zsh-autosuggestions/zsh-autosuggestions.zsh
@@ -389,7 +389,7 @@ __autosuggest_accept() {
 # bindkey -M menuselect ' ' undo
 
 typeset -F __TAL1="$SECONDS"
-[ -f "$PERMEANCE_TREE/.config/shell/aliases.sh" ] && source "$PERMEANCE_TREE/.config/shell/aliases.sh"
+[ -f "$TERMINAL_TREE/.config/shell/aliases.sh" ] && source "$TERMINAL_TREE/.config/shell/aliases.sh"
 typeset -F __TAL2="$SECONDS"
 _profile "aliases: %.0fms\n" $(( (__TAL2 - __TAL1) * 1000 ))
 
@@ -445,8 +445,8 @@ _profile "nvm: %.0fms\n" $(( (__T4 - __T3) * 1000 ))
 
 # ------------------------------------ Functions
 __source_functions() {
-  if [ -d "$PERMEANCE_TREE/.config/shell/functions" ]; then
-    for file in "$PERMEANCE_TREE/.config/shell/functions"/*.{sh,bash}; do
+  if [ -d "$TERMINAL_TREE/.config/shell/functions" ]; then
+    for file in "$TERMINAL_TREE/.config/shell/functions"/*.{sh,bash}; do
       . "$file"
     done
   fi
@@ -801,7 +801,7 @@ bindkey "${KEYS[SHIFT_ESCAPE]}" __ls_or_shift_escape
 # zle -N __yazi
 # bindkey '^[' __yazi
 
-# __git_widget() { __on_empty_buffer "__aliases --prefix g --file $PERMEANCE_TREE/.config/shell/functions/git-aliases" 'LBUFFER+=g; zle reset-prompt; zle autosuggest-fetch'; }
+# __git_widget() { __on_empty_buffer "__aliases --prefix g --file $TERMINAL_TREE/.config/shell/functions/git-aliases" 'LBUFFER+=g; zle reset-prompt; zle autosuggest-fetch'; }
 
 # zle -N __git_widget
 # bindkey 'g' __git_widget
