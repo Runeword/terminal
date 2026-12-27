@@ -41,7 +41,7 @@
 # The theme lives in sources/.config/tree-sitter/theme.json (mirroring the user's
 # Neovim nightfly colorscheme, resolved capture-by-capture, so the preview matches
 # the editor; highlight queries come from each grammar's source). In dev mode
-# $PERMEANCE_ROOT points at the working sources/ tree, so the launcher below re-reads
+# $TERMINAL_ROOT points at the working sources/ tree, so the launcher below re-reads
 # that file each launch and synthesises the CLI config: colour edits take effect on
 # the next preview with no rebuild. The copy read at build time is the fallback
 # (bundled mode, or before the file exists). Languages with no grammar (or that ship
@@ -352,7 +352,7 @@ let
       '';
 
   # The wrapped binary. TREE_SITTER_LIBDIR (baked; must be set, see header) makes the
-  # CLI dlopen the prebuilt parsers. For the theme: in dev mode $PERMEANCE_ROOT points
+  # CLI dlopen the prebuilt parsers. For the theme: in dev mode $TERMINAL_ROOT points
   # at the working sources/ tree, so read .config/tree-sitter/theme.json there and
   # synthesise config.json (parser-directories is a store path, so it can't live in
   # the static sources file) -- colour edits then need no rebuild. The synthesised
@@ -382,8 +382,8 @@ let
         return 1
       }
 
-      theme="''${PERMEANCE_ROOT:-}/.config/tree-sitter/theme.json"
-      if [ -n "''${PERMEANCE_ROOT:-}" ] && [ -f "$theme" ]; then
+      theme="''${TERMINAL_ROOT:-}/.config/tree-sitter/theme.json"
+      if [ -n "''${TERMINAL_ROOT:-}" ] && [ -f "$theme" ]; then
         dir="''${XDG_CACHE_HOME:-''${HOME:-/tmp}/.cache}/fm-tree-sitter/${baseNameOf bundle}"
         if [ "$dir/config.json" -nt "$theme" ] || refresh "$dir" "$theme"; then
           export TREE_SITTER_DIR="$dir"
@@ -452,7 +452,7 @@ let
             mkdir -p "$TMPDIR/root/.config/tree-sitter" "$TMPDIR/rocache/fm-tree-sitter"
             printf '{"keyword": "#ff0000"}\n' > "$TMPDIR/root/.config/tree-sitter/theme.json"
             chmod 555 "$TMPDIR/rocache/fm-tree-sitter"
-            if PERMEANCE_ROOT="$TMPDIR/root" XDG_CACHE_HOME="$TMPDIR/rocache" \
+            if TERMINAL_ROOT="$TMPDIR/root" XDG_CACHE_HOME="$TMPDIR/rocache" \
               ${self}/bin/tree-sitter highlight "$sample" 2>/dev/null | grep -q $'\033\['; then
               ok "dev mode with a read-only cache still highlights"
             else
