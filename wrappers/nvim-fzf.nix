@@ -70,7 +70,7 @@ let
 
       # Inner: makeWrapper handles the bundled bits (PATH, plugin pack dir,
       # --clean). The -u flag is owned by the outer launcher so init.lua can
-      # be redirected by PERMEANCE_ROOT.
+      # be redirected by TERMINAL_ROOT.
       makeWrapper $out/bin/.nvim-fzf-wrapped $out/bin/.nvim-fzf-inner \
         --add-flags "--clean" \
         --set NVIM_FZF_PACK_PATH "${plugins}" \
