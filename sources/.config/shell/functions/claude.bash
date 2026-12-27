@@ -327,7 +327,7 @@ __claude_review() (
 #   hardlinked, so the guest can't rewrite your objects, and under
 #   $XDG_CACHE_HOME, which sandboxed sessions can't write as they can /tmp: git
 #   runs on the clone here.
-# - PERMEANCE_TREE is the bundle and PERMEANCE_ROOT unset, so the live tree,
+# - TERMINAL_TREE is the bundle and TERMINAL_ROOT unset, so the live tree,
 #   which claude-vm would share read-write, stays out, and so does any other
 #   credential (the CLAUDE_SANDBOX_ALLOW_* opt-ins). CLAUDE_SOURCES_ROOT is
 #   unset too, so claude's config is its bundle as well.
@@ -369,9 +369,9 @@ __claude_vm_review() (
     git -C "$review_clone" apply --index --whitespace=nowarn "$review_dir/changes.diff" || exit 1
   fi
   builtin cd "$review_clone" || exit 1
-  unset PERMEANCE_ROOT CLAUDE_SOURCES_ROOT
+  unset TERMINAL_ROOT CLAUDE_SOURCES_ROOT
   TMUX='' CLAUDE_VM_CREDENTIAL_PASS=claude/anthropic-api-key CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 \
-    PERMEANCE_TREE=$NIX_OUT_SHELL \
+    TERMINAL_TREE=$NIX_OUT_SHELL \
     CLAUDE_SANDBOX_ALLOW_FIREBASE=0 CLAUDE_SANDBOX_ALLOW_JIRA=0 CLAUDE_SANDBOX_ALLOW_GH=0 \
     __claude_vm -p --allowedTools Bash --no-session-persistence --max-budget-usd 5 "/code-review $*"
 )
@@ -497,7 +497,7 @@ __claude_debug() {
   local file="/tmp/claude-debug.log"
   touch "$file"
   if [ "$TMUX" != "" ]; then
-    local script="$PERMEANCE_TREE/.config/tmux/scripts/toggle-pane.sh"
+    local script="$TERMINAL_TREE/.config/tmux/scripts/toggle-pane.sh"
     tmux run-shell "sh $script 50 tail -f $file"
     tmux swap-pane -U \; select-pane -D
   fi
