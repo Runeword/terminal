@@ -352,8 +352,8 @@ esac
 # terminal's and claude's. A stand-in git makes the clone.
 vmreview='. @zsh@/.config/shell/functions/claude.bash
   git() { case $1 in rev-parse) pwd ;; clone) mkdir -p "${@[-1]}" ;; esac; }
-  __claude_run() { printf "%s|%s|%s|%s|%s|%s|%s\n" "$TMUX" "$CLAUDE_VM_CREDENTIAL_PASS" "${PERMEANCE_ROOT-unset}" "${CLAUDE_SOURCES_ROOT-unset}" "$PERMEANCE_TREE" "$PWD" "$__CLAUDE_CMD"; }
-  export PERMEANCE_ROOT=/live CLAUDE_SOURCES_ROOT=/live-claude
+  __claude_run() { printf "%s|%s|%s|%s|%s|%s|%s\n" "$TMUX" "$CLAUDE_VM_CREDENTIAL_PASS" "${TERMINAL_ROOT-unset}" "${CLAUDE_SOURCES_ROOT-unset}" "$TERMINAL_TREE" "$PWD" "$__CLAUDE_CMD"; }
+  export TERMINAL_ROOT=/live CLAUDE_SOURCES_ROOT=/live-claude
   __claude_vm_review low src/'
 case "$(TMUX=x XDG_CACHE_HOME=$HOME/cache PATH=$HOME/stub/bin:@jq@/bin:$PATH @zsh@/bin/zsh -f -c "$vmreview")" in
   "|claude/anthropic-api-key|unset|unset|/nix/store/"*"|$HOME/cache/claude-review."*"|CLAUDE_CONFIG_DIR=\$HOME/.claude-vm-1 CLAUDE_LAUNCH_VM=1 $launch -p --allowedTools Bash --no-session-persistence --max-budget-usd 5 /code-review\ low\ src/ ")
