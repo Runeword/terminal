@@ -24,7 +24,7 @@ let
     ".config/tmux/scripts/toggle-pane.sh"
     ".config/tmux/scripts/pane-search.sh"
     # Bound in tmux.conf on a currently-commented M-b — bundled so the binding
-    # resolves in bundled mode, not just under $PERMEANCE_ROOT.
+    # resolves in bundled mode, not just under $TERMINAL_ROOT.
     ".config/tmux/scripts/watch-build.sh"
     # tmux-resurrect plugin tree, supplied by nixpkgs instead of vendored
     # or fetched at runtime via TPM. tmux.conf references its scripts via
