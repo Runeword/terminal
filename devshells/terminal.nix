@@ -1,7 +1,7 @@
 { pkgs }:
 let
   # sources/ paths a wrapper compiles at build time (bat's theme cache), which
-  # PERMEANCE_ROOT can't redirect: `build`, and so `dev`, rebuilds when they
+  # TERMINAL_ROOT can't redirect: `build`, and so `dev`, rebuilds when they
   # change.
   bakedSources = [ "sources/.config/bat/themes" ];
 
@@ -13,7 +13,7 @@ let
   # The build `dev` runs, which `build` makes and `run` opens. Evaluating the
   # terminal takes ~8 s, and any edit to a tracked file invalidates nix's eval
   # cache. So the build is kept as an out-link (a GC root), with the key of
-  # what nix built it from: everything outside sources/, which PERMEANCE_ROOT
+  # what nix built it from: everything outside sources/, which TERMINAL_ROOT
   # replaces at run time, plus bakedSources. `current` says whether the build
   # is the tree's.
   devState = ''
@@ -39,13 +39,13 @@ let
   # tree's tmux for a server started there: tmux.sh (sources/.config/shell/
   # functions) would run main's, without what is uncommitted.
   devRun = ''
-    PERMEANCE_ROOT="$root/sources" TMUX_FLAKE="$root" exec ${withoutDirenv} "$cache/terminal/bin/alacritty" "$@"
+    TERMINAL_ROOT="$root/sources" TMUX_FLAKE="$root" exec ${withoutDirenv} "$cache/terminal/bin/alacritty" "$@"
   '';
 
   helpers = [
     {
       name = "dev";
-      doc = "build, then run: alacritty with PERMEANCE_ROOT=./sources (live config)";
+      doc = "build, then run: alacritty with TERMINAL_ROOT=./sources (live config)";
       inherit bakedSources;
       text = devState + devBuild "dev" + devRun;
     }
