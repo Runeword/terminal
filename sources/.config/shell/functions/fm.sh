@@ -20,7 +20,7 @@ __open_file() {
   # In $HOME, fm_home.ignore skips its own big trees too; fd anchors its
   # patterns at the working directory, so it is added there only.
   set --
-  [ "$PWD" = "$HOME" ] && set -- --ignore-file "$PERMEANCE_TREE/.config/shell/scripts/fm_home.ignore"
+  [ "$PWD" = "$HOME" ] && set -- --ignore-file "$TERMINAL_TREE/.config/shell/scripts/fm_home.ignore"
   # fzf separates its picks with NULs, as a name can hold a newline.
   # shellcheck disable=SC3045 # bash and zsh source this file; sh never runs it
   quoted=$(
@@ -127,9 +127,9 @@ __ripgrep() {
       --ansi \
       --disabled \
       --query "${*:-}" \
-      --bind 'start:+transform-header("$PERMEANCE_TREE"/.config/shell/scripts/fm_rg_ignore.sh header "$FM_SESSION_DIR"/ignore)+reload("$PERMEANCE_TREE"/.config/shell/scripts/fm_rg.sh {q} "$FM_SESSION_DIR"/ignore)' \
-      --bind 'change:reload:sleep 0.1; "$PERMEANCE_TREE"/.config/shell/scripts/fm_rg.sh {q} "$FM_SESSION_DIR"/ignore' \
-      --bind 'ctrl-g:execute-silent("$PERMEANCE_TREE"/.config/shell/scripts/fm_rg_ignore.sh flip "$FM_SESSION_DIR"/ignore)+transform-header("$PERMEANCE_TREE"/.config/shell/scripts/fm_rg_ignore.sh header "$FM_SESSION_DIR"/ignore)+reload(sleep 0.1; "$PERMEANCE_TREE"/.config/shell/scripts/fm_rg.sh {q} "$FM_SESSION_DIR"/ignore)' \
+      --bind 'start:+transform-header("$TERMINAL_TREE"/.config/shell/scripts/fm_rg_ignore.sh header "$FM_SESSION_DIR"/ignore)+reload("$TERMINAL_TREE"/.config/shell/scripts/fm_rg.sh {q} "$FM_SESSION_DIR"/ignore)' \
+      --bind 'change:reload:sleep 0.1; "$TERMINAL_TREE"/.config/shell/scripts/fm_rg.sh {q} "$FM_SESSION_DIR"/ignore' \
+      --bind 'ctrl-g:execute-silent("$TERMINAL_TREE"/.config/shell/scripts/fm_rg_ignore.sh flip "$FM_SESSION_DIR"/ignore)+transform-header("$TERMINAL_TREE"/.config/shell/scripts/fm_rg_ignore.sh header "$FM_SESSION_DIR"/ignore)+reload(sleep 0.1; "$TERMINAL_TREE"/.config/shell/scripts/fm_rg.sh {q} "$FM_SESSION_DIR"/ignore)' \
       --multi \
       --delimiter '\t' \
       --with-nth 1 \
