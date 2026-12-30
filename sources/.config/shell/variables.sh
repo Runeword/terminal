@@ -1,8 +1,16 @@
 #!/bin/sh
 
-export EDITOR="nvim"
-export VISUAL="nvim"
-export MANPAGER="nvim +Man!"
+# nvim where it's installed (the neovim flake brings it, not this one).
+# Without it, vi, which every system ships and git defaults to, and man's
+# own pager: an EDITOR naming a missing program stops git commit (gco).
+if command -v nvim >/dev/null 2>&1; then
+  export EDITOR="nvim"
+  export VISUAL="nvim"
+  export MANPAGER="nvim +Man!"
+else
+  export EDITOR="vi"
+  export VISUAL="vi"
+fi
 export BROWSER="firefox-devedition"
 export HOME_MANAGER_PATH="$HOME/.config/home-manager"
 export NIXOS_PATH="$HOME/nixos"
