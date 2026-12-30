@@ -120,7 +120,7 @@ pkgs.symlinkJoin (finalAttrs: {
           };
         };
         variables = {
-          description = "Every fzf picker leaves f and y to its query, steps j/k by 1 or 5 rows with the search off and switches J/K with it, and forgit's pickers open as the git pickers do";
+          description = "Every fzf picker leaves f and y to its query, steps j/k by 1 or 5 rows with the search off and switches J/K with it, forgit's pickers open as the git pickers do, and EDITOR, VISUAL and MANPAGER fall back from nvim to vi and man's pager where nvim isn't installed";
           replacements = { inherit zsh; };
         };
         zshrc = {
