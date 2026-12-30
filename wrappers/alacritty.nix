@@ -96,6 +96,18 @@ let
             else
               fail "nix-search-tv does not run from the terminal's PATH"
             fi
+            ${pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isDarwin ''
+
+              # pass's own gpg is a fallback on its own PATH only, behind any
+              # gpg already there. A Linux system ships one; macOS doesn't, so
+              # the terminal's PATH brings one there, to create, import and
+              # export the keys pass encrypts to, and pass then runs it too.
+              if PATH="$terminalPath" gpg --version > /dev/null 2>&1; then
+                ok "gpg runs from the terminal's PATH (macOS)"
+              else
+                fail "gpg does not run from the terminal's PATH on macOS, so pass's keys can't be managed"
+              fi
+            ''}
           '';
         };
       }
