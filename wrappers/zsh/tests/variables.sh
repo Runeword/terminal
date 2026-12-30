@@ -40,3 +40,20 @@ case "$(@zsh@/bin/zsh -i -c 'print -r -- "$FORGIT_FZF_DEFAULT_OPTS"' 2>/dev/null
   *"--no-cycle "*"--preview-window down,75%,border-top,"*"start:+trigger(alt-i)"*) ok "forgit's pickers start with the search off, stop at either end of their list and preview below it, as the git pickers do" ;;
   *) fail "forgit's pickers start with the search on or preview beside their list" ;;
 esac
+
+# EDITOR, VISUAL and MANPAGER are nvim's only where nvim is installed,
+# which the neovim flake does, not this one. Without it, git commit (gco)
+# opens vi, as git does with no EDITOR, and man its own pager: an EDITOR
+# naming a missing program stops git commit instead. The shell prints its
+# load time first, so the values are matched between < and >.
+case "$(@zsh@/bin/zsh -i -c 'print -r -- "<$EDITOR|$VISUAL|${MANPAGER-}>"' 2>/dev/null)" in
+  *"<vi|vi|>"*) ok "without nvim, EDITOR and VISUAL are vi and MANPAGER is unset, so git commit and man still open" ;;
+  *) fail "without nvim, EDITOR, VISUAL or MANPAGER still names it, so git commit (gco) and man fail" ;;
+esac
+mkdir -p "$HOME/stub/bin"
+printf '#!/bin/sh\n' >"$HOME/stub/bin/nvim"
+chmod +x "$HOME/stub/bin/nvim"
+case "$(PATH="$HOME/stub/bin:$PATH" @zsh@/bin/zsh -i -c 'print -r -- "<$EDITOR|$VISUAL|${MANPAGER-}>"' 2>/dev/null)" in
+  *"<nvim|nvim|nvim +Man!>"*) ok "with nvim installed, EDITOR, VISUAL and MANPAGER are nvim's" ;;
+  *) fail "with nvim installed, EDITOR, VISUAL or MANPAGER is not nvim's" ;;
+esac
