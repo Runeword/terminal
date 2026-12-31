@@ -2,10 +2,11 @@
 # keys an ordinary terminal sends no distinct way, as CSI-u (Ctrl+Tab,
 # Ctrl+<n>, Ctrl+Alt+<n>, Alt+Shift+<n>, Ctrl+Alt+Enter, …), which tmux reads
 # whatever terminal sent them and passes on to the programs in its panes
-# (extended-keys, tmux.conf), and Command+<letter> as Alt+<letter>. One table
-# for every terminal: Alacritty's is the block of alacritty.toml's bindings
-# between its keys.nix markers (keys-sync writes it; lib/tests-unit.nix checks
-# it), kitty's the include the tmux wrapper ships, share/tmux/kitty.conf.
+# (extended-keys, tmux.conf), Command+<letter> as Alt+<letter>, and
+# Command+<n> as Ctrl+<n>. One table for every terminal: Alacritty's is the
+# block of alacritty.toml's bindings between its keys.nix markers (keys-sync
+# writes it; lib/tests-unit.nix checks it), kitty's the include the tmux
+# wrapper ships, share/tmux/kitty.conf.
 { lib }:
 let
   inherit (lib)
@@ -97,6 +98,10 @@ let
     {
       note = "Ctrl+<n> and Ctrl+Shift+<n>: window <n>, and the current window moved to <n>.";
       keys = map (csiU [ "ctrl" ] "5") digits ++ map (csiU [ "ctrl" "shift" ] "6") digits;
+    }
+    {
+      note = "Command+<n> as Ctrl+<n>, window <n> too (macOS; Super elsewhere), over the terminal's own Command+<n>, its tabs or windows, and Command+0, its font size reset.";
+      keys = map (csiU [ "cmd" ] "5") digits;
     }
     {
       note = "Alt+Shift+<n>: the current window moved to session <n>.";
