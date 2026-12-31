@@ -160,6 +160,25 @@ in
       lib.filter (digit: !sends digit) (lib.range 0 9);
     expected = [ ];
   };
+  # Command+<n> goes to window <n>, as Ctrl+<n> does (macOS; Super
+  # elsewhere): the key table has both terminals send it as they send
+  # Ctrl+<n>, CSI-u, the code point of <n> with modifier 5 (Ctrl), which tmux
+  # reads as C-<n> (tmux.conf; wrappers/tmux/tests/windows.sh types the
+  # sequence). The Alacritty block follows the table (above), and tmux-kitty
+  # checks that kitty runs the table's map over its own Command+<n>. Lists the
+  # digits whose Command+<n> the table leaves out, has twice, or sends as
+  # anything else.
+  testCommandDigitsSendCtrlDigits = {
+    expr =
+      let
+        keys = lib.concatMap (group: group.keys) wrappers.tmux.passthru.keys.groups;
+        sent =
+          digit:
+          map (key: key.send) (lib.filter (key: key.mods == [ "cmd" ] && key.name == toString digit) keys);
+      in
+      lib.filter (digit: sent digit != [ "\\e[${toString (48 + digit)};5u" ]) (lib.range 0 9);
+    expected = [ ];
+  };
   # flake.nix spells out the ref of every input it fetches over ssh: a
   # claude-sandbox session's git shim refuses the ls-remote nix would use to
   # find the default branch, so updating one without a ref fails there, and
