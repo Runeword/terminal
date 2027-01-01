@@ -157,6 +157,31 @@ else
   fail "Ctrl+1 at the start, Ctrl+3 three times, Ctrl+9 twice, Ctrl+1 and Ctrl+0 in windows a to d left '$selected', expected '$expected'"
 fi
 
+# Alt+<n> goes to session <n>, and pressed there, back to the session the
+# client came from, when it came from one, which it hasn't once it attaches;
+# with no session <n>, it does nothing. Alt+0 is session 10. The terminals
+# send it as ESC <n>, on macOS too, where Option+<n> would type a character
+# (../keys.nix); it is written \e here, as \033 before a digit would read as
+# one more octal digit. Each line is the key, then the session and window the
+# client is on.
+went=$(
+  serve new-session -d -s 1 -n a sleep 60 \; new-session -d -s 2 -n b sleep 60 \; \
+    new-session -d -s 3 -n c sleep 60 \; new-session -d -s 10 -n d sleep 60
+  attach 1
+  for n in 1 3 3 3 2 9 0 0; do
+    press "\\e$n"
+    printf 'M-%s %s\n' "$n" "$(on)"
+  done
+  finish
+) || true
+went=$(printf '%s\n' "$went" | tr '\n' ';')
+expected='M-1 1:1;M-3 3:1;M-3 1:1;M-3 3:1;M-2 2:1;M-9 2:1;M-0 10:1;M-0 2:1;'
+if [ "$went" = "$expected" ]; then
+  ok "Alt+<n>, as the terminals send it, goes to session <n> and, pressed there, back where the client came from, nowhere when there is no session <n>, and Alt+0 to session 10"
+else
+  fail "Alt+1 at the start, Alt+3 three times, Alt+2, Alt+9 and Alt+0 twice in sessions 1, 2, 3 and 10 left '$went', expected '$expected'"
+fi
+
 # C-PgDn and C-PgUp, M-PageDown and M-PageUp, and M-Down and M-Up go to the
 # next and the previous window, round from the last to the first and back.
 # Alacritty sends them with xterm's modifiers: 5 for Ctrl, 3 for Alt. Each
