@@ -118,6 +118,18 @@ else
   fail "with a cache home inherited from elsewhere, the start loses the tools' hooks or dircolors' colours: $xdgc $(cat "$HOME/xdgc/err")"
 fi
 
+# GnuPG's home and pass's store are made private, as gpg and pass make
+# them: xdg.sh creates them at the start with its other folders, and a
+# gnupg folder others can read makes every gpg command warn about it.
+mkdir -p "$HOME/xdgp"
+HOME=$HOME/xdgp @zsh@/bin/zsh -i -c '__create_xdg_dirs' >/dev/null 2>&1
+for dir in .config/gnupg .local/share/password-store; do
+  case "$(ls -ld "$HOME/xdgp/$dir" 2>/dev/null)" in
+    drwx------*) ok "the start creates ~/$dir private, as gpg and pass do" ;;
+    *) fail "the start creates ~/$dir readable by others, or not at all" ;;
+  esac
+done
+
 # In a tmux pane the title is the prompt: the folder as starship shows it
 # (its last three parts, ~ for home), then the git branch, HEAD once
 # detached, read from the repo's HEAD file, a worktree's too; the folder
