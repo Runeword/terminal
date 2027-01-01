@@ -15,6 +15,7 @@ let
     concatStringsSep
     elem
     filter
+    optional
     replaceStrings
     stringToCharacters
     toInt
@@ -142,7 +143,12 @@ let
   modsOf = k: filter (m: elem m k.mods) order;
 
   # Alacritty matches the key a press types, Shift included: Shift+1 is !, and
-  # a letter is written in capitals; a digit alone is Key<n>.
+  # a letter is written in capitals; a digit alone is Key<n>. But on macOS, it
+  # matches a press with Option (Alt) by the key alone, Shift left out
+  # (key_without_modifiers, in its input/keyboard.rs): Option+Shift+1 is 1
+  # there, and a binding on ! never fires. So a key with Alt and Shift whose
+  # Shift types another character gets a line for each: ! for Linux, Key1 for
+  # macOS, neither of which the other one reads.
   shifted = {
     "1" = "!";
     "2" = "@";
@@ -170,17 +176,21 @@ let
     alt = "Alt";
     shift = "Shift";
   };
-  alacrittyKey =
+  plainKey = k: named.${k.name} or (if elem k.name digits then "Key${k.name}" else toUpper k.name);
+  alacrittyKeys =
     k:
     if elem "shift" k.mods && shifted ? ${k.name} then
-      shifted.${k.name}
+      [ shifted.${k.name} ] ++ optional (elem "alt" k.mods) (plainKey k)
     else
-      named.${k.name} or (if elem k.name digits then "Key${k.name}" else toUpper k.name);
+      [ (plainKey k) ];
   alacrittyLine =
     k:
-    "  { key = \"${alacrittyKey k}\", mods = \"${
-        concatStringsSep "|" (map (m: alacrittyMods.${m}) (modsOf k))
-      }\", chars = \"${replaceStrings [ "\\e" ] [ "\\u001B" ] k.send}\" },";
+    concatMapStringsSep "\n" (
+      name:
+      "  { key = \"${name}\", mods = \"${
+          concatStringsSep "|" (map (m: alacrittyMods.${m}) (modsOf k))
+        }\", chars = \"${replaceStrings [ "\\e" ] [ "\\u001B" ] k.send}\" },"
+    ) (alacrittyKeys k);
 
   # kitty matches the key unshifted, its modifiers before it, and send_text
   # reads \x1b and \t as the bytes they name.
