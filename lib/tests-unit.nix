@@ -21,6 +21,16 @@ let
   # Whether a session finds the path read-only: it is listed, or sits under a
   # listed directory.
   pinned = path: lib.any (entry: path == entry || lib.hasPrefix "${entry}/" path) sandboxPins;
+  # What the key table (wrappers/tmux/keys.nix) has the terminals send for the
+  # key of these modifiers and this name: a sequence for each time the table
+  # has the key.
+  tableSends =
+    mods: name:
+    map (key: key.send) (
+      lib.filter (key: key.mods == mods && key.name == name) (
+        lib.concatMap (group: group.keys) wrappers.tmux.passthru.keys.groups
+      )
+    );
 in
 {
   testAllWrappersHaveSmoke = {
@@ -169,14 +179,21 @@ in
   # digits whose Command+<n> the table leaves out, has twice, or sends as
   # anything else.
   testCommandDigitsSendCtrlDigits = {
-    expr =
-      let
-        keys = lib.concatMap (group: group.keys) wrappers.tmux.passthru.keys.groups;
-        sent =
-          digit:
-          map (key: key.send) (lib.filter (key: key.mods == [ "cmd" ] && key.name == toString digit) keys);
-      in
-      lib.filter (digit: sent digit != [ "\\e[${toString (48 + digit)};5u" ]) (lib.range 0 9);
+    expr = lib.filter (
+      digit: tableSends [ "cmd" ] (toString digit) != [ "\\e[${toString (48 + digit)};5u" ]
+    ) (lib.range 0 9);
+    expected = [ ];
+  };
+  # Alt+<n> goes to session <n> (tmux.conf's M-<n>): the key table has both
+  # terminals send it as ESC <n>, which tmux reads as M-<n>, as terminals on
+  # Linux send it already, and on macOS too, where Option+<n> types a
+  # character (wrappers/tmux/tests/windows.sh types the sequence). Lists the
+  # digits whose Alt+<n> the table leaves out, has twice, or sends as anything
+  # else.
+  testAltDigitsSendEscDigits = {
+    expr = lib.filter (digit: tableSends [ "alt" ] (toString digit) != [ "\\e${toString digit}" ]) (
+      lib.range 0 9
+    );
     expected = [ ];
   };
   # flake.nix spells out the ref of every input it fetches over ssh: a
