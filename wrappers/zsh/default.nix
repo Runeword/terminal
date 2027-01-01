@@ -124,7 +124,7 @@ pkgs.symlinkJoin (finalAttrs: {
           replacements = { inherit zsh; };
         };
         zshrc = {
-          description = "The bundled .zshrc binds Shift+Space, Home/End, Shift+Tab, Tab and Alt+H, fires its empty-prompt shortcuts only at the prompt, puts the tools' completions on fpath, starts with a cache home inherited from elsewhere, and titles a tmux pane with its prompt, the folder and the git branch";
+          description = "The bundled .zshrc binds Shift+Space, Home/End, Shift+Tab, Tab and Alt+H, fires its empty-prompt shortcuts only at the prompt, puts the tools' completions on fpath, starts with a cache home inherited from elsewhere, creates GnuPG's home and pass's store private, and titles a tmux pane with its prompt, the folder and the git branch";
           replacements = {
             inherit zsh;
             inherit (pkgs) direnv;
