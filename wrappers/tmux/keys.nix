@@ -3,11 +3,11 @@
 # Ctrl+<n>, Ctrl+Alt+<n>, Alt+Shift+<n>, Ctrl+Alt+Enter, …), which tmux reads
 # whatever terminal sent them and passes on to the programs in its panes
 # (extended-keys, tmux.conf), Command+<letter> as Alt+<letter>, Command+<n>
-# as Ctrl+<n>, and Alt+<n> as ESC <n>, also on macOS, where Option+<n> types a
-# character. One table for every terminal: Alacritty's is the block of
-# alacritty.toml's bindings between its keys.nix markers (keys-sync writes it;
-# lib/tests-unit.nix checks it), kitty's the include the tmux wrapper ships,
-# share/tmux/kitty.conf.
+# as Ctrl+<n>, and Alt+<n> and Alt+H as ESC before the key, also on macOS,
+# where Option types a character. One table for every terminal: Alacritty's
+# is the block of alacritty.toml's bindings between its keys.nix markers
+# (keys-sync writes it; lib/tests-unit.nix checks it), kitty's the include
+# the tmux wrapper ships, share/tmux/kitty.conf.
 { lib }:
 let
   inherit (lib)
@@ -58,6 +58,10 @@ let
           ) letters
         )
         ++ map (l: key [ "cmd" "shift" ] l "\\e${toUpper l}") letters;
+    }
+    {
+      note = "Alt+H as ESC h: the pane below, into a stack. Terminals send it so on Linux already; on macOS, Option+H types ˙ otherwise, and Command+H never reaches Alacritty's bindings: its app menu takes it, to hide Alacritty.";
+      keys = [ (key [ "alt" ] "h" "\\eh") ];
     }
     {
       note = "Ctrl+Shift+J, K and G as CSI-u.";
