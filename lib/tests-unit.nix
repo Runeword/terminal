@@ -184,15 +184,16 @@ in
     ) (lib.range 0 9);
     expected = [ ];
   };
-  # Alt+<n> goes to session <n> (tmux.conf's M-<n>): the key table has both
-  # terminals send it as ESC <n>, which tmux reads as M-<n>, as terminals on
-  # Linux send it already, and on macOS too, where Option+<n> types a
-  # character (wrappers/tmux/tests/windows.sh types the sequence). Lists the
-  # digits whose Alt+<n> the table leaves out, has twice, or sends as anything
-  # else.
-  testAltDigitsSendEscDigits = {
-    expr = lib.filter (digit: tableSends [ "alt" ] (toString digit) != [ "\\e${toString digit}" ]) (
-      lib.range 0 9
+  # Alt+<n> goes to session <n> and Alt+H opens the pane below, into a stack
+  # (tmux.conf's M-<n> and M-h): the key table has both terminals send them as
+  # ESC before the key, which tmux reads as M-<key>, as terminals on Linux
+  # send them already, and on macOS too, where Option types a character
+  # (wrappers/tmux/tests/windows.sh types Alt+<n>, and ESC before M-n's and
+  # M-w's letters). Lists the keys whose Alt+<key> the table leaves out, has
+  # twice, or sends as anything else.
+  testAltKeysSendEscKeys = {
+    expr = lib.filter (name: tableSends [ "alt" ] name != [ "\\e${name}" ]) (
+      map toString (lib.range 0 9) ++ [ "h" ]
     );
     expected = [ ];
   };
