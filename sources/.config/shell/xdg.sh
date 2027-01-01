@@ -22,11 +22,9 @@ __create_xdg_dirs() {
     "$XDG_DATA_HOME" \
     "${XDG_CONFIG_HOME}/aws" \
     "${XDG_CONFIG_HOME}/notmuch" \
-    "${XDG_CONFIG_HOME}/gnupg" \
     "${XDG_DATA_HOME}/pyenv" \
     "${XDG_CONFIG_HOME}/atac" \
     "${XDG_CONFIG_HOME}/nixos" \
-    "${XDG_DATA_HOME}/password-store" \
     "${XDG_DATA_HOME}/android" \
     "${XDG_DATA_HOME}/android/sdk" \
     "${XDG_STATE_HOME}/bash" \
@@ -38,6 +36,13 @@ __create_xdg_dirs() {
     "${XDG_CONFIG_HOME}/java" \
     "${XDG_CONFIG_HOME}/kube" \
     "${XDG_CONFIG_HOME}/helm"
+  # GnuPG's home and pass's store hold keys and secrets: created private,
+  # as gpg and pass create them (gpg warns about a home others can read).
+  # Only these two, not the parents the mkdir above already made.
+  # shellcheck disable=SC2174
+  mkdir -p -m 700 \
+    "${XDG_CONFIG_HOME}/gnupg" \
+    "${XDG_DATA_HOME}/password-store"
 }
 
 export CARGO_HOME="${XDG_DATA_HOME}/cargo"
