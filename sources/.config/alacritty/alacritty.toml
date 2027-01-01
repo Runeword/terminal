@@ -152,8 +152,9 @@ bindings = [
   { key = "X", mods = "Command|Shift", chars = "\u001BX" },
   { key = "Y", mods = "Command|Shift", chars = "\u001BY" },
   { key = "Z", mods = "Command|Shift", chars = "\u001BZ" },
-  # Alt+H as ESC h: the pane below, into a stack. Terminals send it so on Linux already; on macOS, Option+H types ˙ otherwise, and Command+H never reaches Alacritty's bindings: its app menu takes it, to hide Alacritty.
+  # Alt+H and Alt+Q as ESC before the letter: the pane below, into a stack, and detach. Terminals send them so on Linux already; on macOS, Option+H and Option+Q type ˙ and œ otherwise, and Command+H and Command+Q never reach Alacritty's bindings: its app menu takes them, to hide and to quit Alacritty.
   { key = "H", mods = "Alt", chars = "\u001Bh" },
+  { key = "Q", mods = "Alt", chars = "\u001Bq" },
   # Ctrl+Shift+J, K and G as CSI-u.
   { key = "J", mods = "Control|Shift", chars = "\u001B[106;6u" },
   { key = "K", mods = "Control|Shift", chars = "\u001B[107;6u" },
