@@ -21,6 +21,23 @@ let
   # Whether a session finds the path read-only: it is listed, or sits under a
   # listed directory.
   pinned = path: lib.any (entry: path == entry || lib.hasPrefix "${entry}/" path) sandboxPins;
+  # alacritty.toml's key bindings. A Nix string holds no NUL, which the link
+  # hint's regex escapes as \u0000: that escape is read as \u0001.
+  alacrittyBindings =
+    (builtins.fromTOML (
+      builtins.replaceStrings [ "\\u0000" ] [ "\\u0001" ] (
+        builtins.readFile ../sources/.config/alacritty/alacritty.toml
+      )
+    )).keyboard.bindings;
+  # Whether alacritty.toml binds the key of this name, with these modifiers, to
+  # send these characters.
+  alacrittySends =
+    key: mods: chars:
+    lib.any (
+      binding:
+      binding.key or null == key && binding.mods or null == mods && binding.chars or null == chars
+    ) alacrittyBindings;
+  esc = builtins.fromJSON ''"\u001b"'';
   # What the key table (wrappers/tmux/keys.nix) has the terminals send for the
   # key of these modifiers and this name: a sequence for each time the table
   # has the key.
@@ -146,28 +163,36 @@ in
   # 7 (Ctrl+Alt), which tmux reads as C-M-<n>, the keys that move the current
   # pane to window <n> (tmux.conf; the tmux smoke test types the sequence).
   # Nothing else reads alacritty.toml before a terminal opens, so this fails
-  # too on a file that no longer parses. A Nix string holds no NUL, which the
-  # link hint's regex escapes as \u0000: that escape is read as \u0001. Lists
-  # the digits that send anything else.
+  # too on a file that no longer parses. Lists the digits that send anything
+  # else.
   testAlacrittySendsCtrlAltDigitsAsCsiU = {
+    expr = lib.filter (
+      digit: !alacrittySends "Key${toString digit}" "Control|Alt" "${esc}[${toString (48 + digit)};7u"
+    ) (lib.range 0 9);
+    expected = [ ];
+  };
+  # Alacritty sends Alt+Shift+<n> as CSI-u, the code point of <n> with
+  # modifier 4 (Alt+Shift), which tmux reads as M-S-<n>, the keys that move
+  # the current window to session <n> (tmux.conf; wrappers/tmux/tests/
+  # windows.sh types the sequence), on Linux and on macOS alike. It reads the
+  # press as the key Shift types (!) on Linux, but with Option on macOS as the
+  # key alone (Key1), so the block binds both (wrappers/tmux/keys.nix). Lists
+  # the digits that either one leaves out.
+  testAlacrittySendsAltShiftDigitsOnLinuxAndMacos = {
     expr =
       let
-        config = builtins.fromTOML (
-          builtins.replaceStrings [ "\\u0000" ] [ "\\u0001" ] (
-            builtins.readFile ../sources/.config/alacritty/alacritty.toml
-          )
-        );
-        esc = builtins.fromJSON ''"\u001b"'';
-        sends =
-          digit:
-          lib.any (
-            binding:
-            binding.key or null == "Key${toString digit}"
-            && binding.mods or null == "Control|Alt"
-            && binding.chars or null == "${esc}[${toString (48 + digit)};7u"
-          ) config.keyboard.bindings;
+        shifted = lib.stringToCharacters ")!@#$%^&*(";
       in
-      lib.filter (digit: !sends digit) (lib.range 0 9);
+      lib.filter (
+        digit:
+        let
+          csiU = "${esc}[${toString (48 + digit)};4u";
+        in
+        !(
+          alacrittySends (lib.elemAt shifted digit) "Alt|Shift" csiU
+          && alacrittySends "Key${toString digit}" "Alt|Shift" csiU
+        )
+      ) (lib.range 0 9);
     expected = [ ];
   };
   # Command+<n> goes to window <n>, as Ctrl+<n> does (macOS; Super
